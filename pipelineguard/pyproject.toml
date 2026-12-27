@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pipelineguard"
+version = "0.1.0"
+description = "AI-powered Databricks DataOps monitoring and incident investigation"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2,<3",
+    "pyyaml>=6,<7"
+]
+
+[project.optional-dependencies]
+spark = [
+    "pyspark>=3.5,<5"
+]
+
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.9",
+    "build>=1,<2"
+]
+
+[project.scripts]
+pipelineguard-ingest = "pipelineguard.entrypoints.ingest_main:main"
+pipelineguard-silver = "pipelineguard.entrypoints.silver_main:main"
+pipelineguard-gold = "pipelineguard.entrypoints.gold_main:main"
+pipelineguard-detect = "pipelineguard.entrypoints.detection_main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
