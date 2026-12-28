@@ -1,0 +1,40 @@
+{
+    "dataset_size": 4,
+    "evaluated_queries": 4,
+    "execution_errors": 0,
+    "summary": {
+        "successful_responses": 4,
+        "error_responses": 0,
+        "insufficient_context_responses": 0,
+        "success_rate": 1.0,
+        "answer_presence_rate": 1.0,
+        "source_coverage_rate": 1.0
+    },
+    "results": [
+        {
+            "query": "Explain the PipelineGuard architecture.",
+            "status": "success",
+            "answer_present": true,
+            "source_count": 3
+        },
+        {
+            "query": "How does Unity Catalog manage storage credentials and external locations?",
+            "status": "success",
+            "answer_present": true,
+            "source_count": 3
+        },
+        {
+            "query": "How does Delta Lake support data pipelines?",
+            "status": "success",
+            "answer_present": true,
+            "source_count": 3
+        },
+        {
+            "query": "How can I troubleshoot a failed Databricks job?",
+            "status": "success",
+            "answer_present": true,
+            "source_count": 2
+        }
+    ],
+    "errors": []
+}
