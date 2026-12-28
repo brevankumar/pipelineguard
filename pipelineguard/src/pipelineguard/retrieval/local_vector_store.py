@@ -1,4 +1,6 @@
 
+"""SQLite vector storage backend for PipelineGuard."""
+
 import json
 import math
 import os
@@ -7,10 +9,19 @@ from pathlib import Path
 from typing import Any
 
 
+# =========================================================
+# DEFAULT CONFIGURATION
+# =========================================================
+
 DEFAULT_DB_PATH = os.getenv(
     "PIPELINEGUARD_VECTOR_DB",
     "resources/pipelineguard_vectors.db",
 )
+
+
+# =========================================================
+# DATABASE SCHEMA
+# =========================================================
 
 CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS knowledge_chunks (
@@ -33,15 +44,46 @@ ON knowledge_chunks(document_id);
 """
 
 
-def _get_db_path(db_path: str | Path | None = None) -> Path:
+# =========================================================
+# DATABASE CONNECTION
+# =========================================================
+
+def _get_db_path(
+    db_path: str | Path | None = None,
+) -> Path:
     """
-    Resolve the SQLite database path and create its parent directory.
+    Resolve the SQLite database path.
+
+    Creates the parent directory when necessary.
+
+    In-memory databases are unsupported because this module
+    creates separate SQLite connections for each operation.
     """
 
-    path = Path(db_path or DEFAULT_DB_PATH)
+    raw_path = (
+        db_path
+        if db_path is not None
+        else DEFAULT_DB_PATH
+    )
 
-    if str(path) != ":memory:":
-        path.parent.mkdir(parents=True, exist_ok=True)
+    if not isinstance(raw_path, (str, Path)):
+        raise ValueError("db_path must be a string or Path.")
+
+    if not str(raw_path).strip():
+        raise ValueError("db_path cannot be empty.")
+
+    if str(raw_path) == ":memory:":
+        raise ValueError(
+            "In-memory SQLite databases are not supported. "
+            "Use a file-backed database path."
+        )
+
+    path = Path(raw_path)
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     return path
 
@@ -72,6 +114,10 @@ def initialize_vector_store(
         connection.execute(CREATE_INDEX_SQL)
 
 
+# =========================================================
+# DATA VALIDATION AND SERIALIZATION
+# =========================================================
+
 def _validate_embedding(
     embedding: Any,
     chunk_index: int,
@@ -95,7 +141,10 @@ def _validate_embedding(
             f"Chunk at index {chunk_index} contains invalid embedding values."
         )
 
-    return [float(value) for value in embedding]
+    return [
+        float(value)
+        for value in embedding
+    ]
 
 
 def _serialize_metadata(
@@ -115,7 +164,10 @@ def _serialize_metadata(
         )
 
     try:
-        return json.dumps(metadata, allow_nan=False)
+        return json.dumps(
+            metadata,
+            allow_nan=False,
+        )
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"Chunk at index {chunk_index} metadata is not JSON serializable."
@@ -136,7 +188,7 @@ def _prepare_chunk(
             f"Chunk at index {index} must be a dictionary."
         )
 
-    required_fields = [
+    required_fields = (
         "chunk_id",
         "document_id",
         "source",
@@ -145,7 +197,7 @@ def _prepare_chunk(
         "total_chunks",
         "content",
         "embedding",
-    ]
+    )
 
     for field in required_fields:
         if field not in chunk:
@@ -153,8 +205,17 @@ def _prepare_chunk(
                 f"Chunk at index {index} is missing field: {field}"
             )
 
-    for field in ("chunk_id", "document_id", "source", "document_type"):
-        if not isinstance(chunk[field], str) or not chunk[field].strip():
+    string_fields = (
+        "chunk_id",
+        "document_id",
+        "source",
+        "document_type",
+    )
+
+    for field in string_fields:
+        value = chunk[field]
+
+        if not isinstance(value, str) or not value.strip():
             raise ValueError(
                 f"Chunk at index {index} has an invalid {field}."
             )
@@ -164,7 +225,12 @@ def _prepare_chunk(
             f"Chunk at index {index} content must be a string."
         )
 
-    for field in ("chunk_index", "total_chunks"):
+    integer_fields = (
+        "chunk_index",
+        "total_chunks",
+    )
+
+    for field in integer_fields:
         value = chunk[field]
 
         if not isinstance(value, int) or isinstance(value, bool):
@@ -206,6 +272,10 @@ def _prepare_chunk(
     )
 
 
+# =========================================================
+# INSERT AND UPDATE OPERATIONS
+# =========================================================
+
 def upsert_chunks(
     chunks: list[dict[str, Any]],
     embedding_model: str | None = None,
@@ -230,12 +300,20 @@ def upsert_chunks(
         not isinstance(embedding_model, str)
         or not embedding_model.strip()
     ):
-        raise ValueError("embedding_model must be a non-empty string.")
+        raise ValueError(
+            "embedding_model must be a non-empty string."
+        )
 
     records = [
-        _prepare_chunk(chunk, index, embedding_model)
+        _prepare_chunk(
+            chunk=chunk,
+            index=index,
+            embedding_model=embedding_model,
+        )
         for index, chunk in enumerate(chunks)
     ]
+
+    initialize_vector_store(db_path)
 
     sql = """
     INSERT INTO knowledge_chunks (
@@ -263,13 +341,18 @@ def upsert_chunks(
         embedding_model = excluded.embedding_model;
     """
 
-    initialize_vector_store(db_path)
-
     with _get_connection(db_path) as connection:
-        connection.executemany(sql, records)
+        connection.executemany(
+            sql,
+            records,
+        )
 
     return len(records)
 
+
+# =========================================================
+# RETRIEVAL OPERATIONS
+# =========================================================
 
 def load_chunks(
     db_path: str | Path | None = None,
@@ -285,6 +368,14 @@ def load_chunks(
     Returns:
         Chunk dictionaries compatible with local_search().
     """
+
+    if document_id is not None and (
+        not isinstance(document_id, str)
+        or not document_id.strip()
+    ):
+        raise ValueError(
+            "document_id must be a non-empty string."
+        )
 
     initialize_vector_store(db_path)
 
@@ -306,16 +397,16 @@ def load_chunks(
     parameters = ()
 
     if document_id is not None:
-        if not isinstance(document_id, str) or not document_id.strip():
-            raise ValueError("document_id must be a non-empty string.")
-
         sql += " WHERE document_id = ?"
         parameters = (document_id,)
 
     sql += " ORDER BY document_id, chunk_index"
 
     with _get_connection(db_path) as connection:
-        rows = connection.execute(sql, parameters).fetchall()
+        rows = connection.execute(
+            sql,
+            parameters,
+        ).fetchall()
 
     chunks = []
 
@@ -336,6 +427,10 @@ def load_chunks(
     return chunks
 
 
+# =========================================================
+# DELETE OPERATIONS
+# =========================================================
+
 def delete_document(
     document_id: str,
     db_path: str | Path | None = None,
@@ -348,7 +443,9 @@ def delete_document(
     """
 
     if not isinstance(document_id, str) or not document_id.strip():
-        raise ValueError("document_id must be a non-empty string.")
+        raise ValueError(
+            "document_id must be a non-empty string."
+        )
 
     initialize_vector_store(db_path)
 
@@ -363,6 +460,10 @@ def delete_document(
 
         return cursor.rowcount
 
+
+# =========================================================
+# STORE STATISTICS
+# =========================================================
 
 def count_chunks(
     db_path: str | Path | None = None,

@@ -81,18 +81,8 @@ def local_search(
 ) -> list[dict[str, Any]]:
     """
     Search embedded document chunks using cosine similarity.
-
-    Args:
-        chunks: Embedded knowledge chunks.
-        query_embedding: Embedding of the user's question.
-        top_k: Maximum number of results to return.
-        filters: Optional exact-match metadata filters.
-
-    Returns:
-        Chunks sorted by similarity score, highest first.
     """
 
-    # Validate input collection.
     if not isinstance(chunks, list):
         raise ValueError("chunks must be a list.")
 
@@ -116,7 +106,6 @@ def local_search(
             "query_embedding must contain finite numeric values."
         )
 
-    # Validate result limit.
     if not isinstance(top_k, int) or isinstance(top_k, bool):
         raise ValueError("top_k must be an integer.")
 
@@ -125,7 +114,6 @@ def local_search(
             "top_k must be greater than zero."
         )
 
-    # Validate optional metadata filters.
     if filters is not None and not isinstance(filters, dict):
         raise ValueError("filters must be a dictionary.")
 
@@ -143,26 +131,35 @@ def local_search(
 
         embedding = chunk.get("embedding")
 
-        if not isinstance(embedding, (list, tuple)) or not embedding:
-            raise ValueError(
-                f"Chunk at index {index} has an invalid embedding."
-            )
+        if not isinstance(embedding, (list, tuple)):
+            continue
 
-        score = cosine_similarity(
-            list(query_embedding),
-            list(embedding),
-        )
+        if not embedding:
+            continue
+
+        try:
+            score = cosine_similarity(
+                list(query_embedding),
+                list(embedding),
+            )
+        except ValueError:
+            continue
 
         result = {
             **chunk,
             "similarity_score": score,
         }
 
-        results.append(result)
+        results.append((index, result))
 
     results.sort(
-        key=lambda item: item["similarity_score"],
-        reverse=True,
+        key=lambda item: (
+            -item[1]["similarity_score"],
+            item[0],
+        )
     )
 
-    return results[:top_k]
+    return [
+        result
+        for _, result in results[:top_k]
+    ]

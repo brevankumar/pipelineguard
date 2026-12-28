@@ -1,27 +1,72 @@
+
+from pathlib import Path
+
 from pipelineguard.retrieval.document_loader import (
-    load_markdown_documents,
+    load_knowledge_documents,
 )
 
 
-def test_load_markdown_documents(tmp_path):
-    # Create a temporary Markdown file
-    docs_dir = tmp_path / "runbooks"
-    docs_dir.mkdir()
+def test_load_knowledge_documents_includes_source_fields(
+    tmp_path: Path,
+):
+    docs_dir = tmp_path / "docs"
+    runbooks_dir = tmp_path / "runbooks"
 
-    file_path = docs_dir / "storage.md"
-    file_path.write_text(
-        "# Storage Runbook\n\nStorage information.",
+    docs_dir.mkdir()
+    runbooks_dir.mkdir()
+
+    (docs_dir / "architecture.md").write_text(
+        "# Architecture\nPipelineGuard architecture.",
         encoding="utf-8",
     )
 
-    # Execute the function
-    documents = load_markdown_documents(
-        directory=str(docs_dir),
-        document_type="runbook",
+    (runbooks_dir / "storage.md").write_text(
+        "# Storage\nTroubleshoot PATH_NOT_FOUND.",
+        encoding="utf-8",
     )
 
-    # Validate the result
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "# PipelineGuard\nProject overview.",
+        encoding="utf-8",
+    )
+
+    documents = load_knowledge_documents(
+        runbooks_dir=str(runbooks_dir),
+        docs_dir=str(docs_dir),
+        additional_files=[str(readme)],
+    )
+
+    assert len(documents) == 3
+
+    for document in documents:
+        assert document["document_id"]
+        assert document["source"]
+        assert document["filename"]
+        assert document["content"]
+        assert document["metadata"]["source"] == document["source"]
+
+
+def test_load_knowledge_documents_preserves_source_path(
+    tmp_path: Path,
+):
+    docs_dir = tmp_path / "docs"
+    runbooks_dir = tmp_path / "runbooks"
+
+    docs_dir.mkdir()
+    runbooks_dir.mkdir()
+
+    markdown_file = docs_dir / "setup.md"
+    markdown_file.write_text(
+        "# Setup instructions",
+        encoding="utf-8",
+    )
+
+    documents = load_knowledge_documents(
+        runbooks_dir=str(runbooks_dir),
+        docs_dir=str(docs_dir),
+    )
+
     assert len(documents) == 1
-    assert documents[0]["document_id"] == "storage"
-    assert documents[0]["document_type"] == "runbook"
-    assert "Storage information" in documents[0]["content"]
+    assert documents[0]["source"] == str(markdown_file.resolve())
+    assert documents[0]["filename"] == "setup.md"
