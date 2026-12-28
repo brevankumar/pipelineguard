@@ -1,47 +1,70 @@
 
+"""Databricks OpenAI-compatible client adapter for PipelineGuard."""
+
 import json
-import os
+import math
 from collections import defaultdict, deque
-from typing import Any
-from dotenv import load_dotenv
+from typing import Any, Callable
 
-def _create_openai_client():
-    """
-    Create an OpenAI-compatible client for Databricks Model Serving.
-    """
-    # Load environment variables from the .env file
-    load_dotenv()
 
+from pipelineguard.common.config import (
+    DATABRICKS_TOKEN,
+    DATABRICKS_BASE_URL,
+    DATABRICKS_LLM_ENDPOINT,
+    LLM_MAX_TOKENS,
+    LLM_TEMPERATURE,
+)
+
+
+# =========================================================
+# DATABRICKS CLIENT
+# =========================================================
+
+def _create_openai_client() -> Any:
+    """Create an OpenAI-compatible Databricks client."""
+
+    # Import only when the Databricks provider is initialized.
     try:
         from openai import OpenAI
     except ImportError as exc:
         raise ImportError(
-            "Install the OpenAI package using: "
-            "python -m pip install openai"
+            "OpenAI Python package is required for the "
+            "Databricks provider. "
+            "Install it using: python -m pip install openai"
         ) from exc
 
-    token = os.getenv("DATABRICKS_TOKEN")
-    base_url = os.getenv("DATABRICKS_BASE_URL")
+    if not DATABRICKS_TOKEN:
+        raise ValueError(
+            "DATABRICKS_TOKEN is not configured."
+        )
 
-    if not token:
-        raise ValueError("DATABRICKS_TOKEN is not configured.")
-
-    if not base_url:
-        raise ValueError("DATABRICKS_BASE_URL is not configured.")
+    if not DATABRICKS_BASE_URL:
+        raise ValueError(
+            "DATABRICKS_BASE_URL is not configured."
+        )
 
     return OpenAI(
-        api_key=token,
-        base_url=base_url,
+        api_key=DATABRICKS_TOKEN,
+        base_url=DATABRICKS_BASE_URL,
     )
 
 
+# =========================================================
+# MESSAGE NORMALIZATION
+# =========================================================
+
 def _normalize_messages(
-    messages: list[dict[str, Any]]
+    messages: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """
-    Convert chatbot messages into the format expected by
-    the OpenAI-compatible Databricks API.
+    Normalize chatbot messages for the Databricks API.
+
+    Preserves existing tool call IDs and matches tool
+    responses with their corresponding assistant calls.
     """
+
+    if not isinstance(messages, list):
+        raise ValueError("Messages must be a list.")
 
     normalized = []
     pending_calls = defaultdict(deque)
@@ -58,31 +81,59 @@ def _normalize_messages(
 
         if role == "assistant" and message.get("tool_calls"):
 
+            if not isinstance(message["tool_calls"], list):
+                raise ValueError("Tool calls must be a list.")
+
             converted_calls = []
 
             for call in message["tool_calls"]:
+
+                if not isinstance(call, dict):
+                    raise ValueError(
+                        "Every tool call must be a dictionary."
+                    )
 
                 call_number += 1
 
                 if "function" in call:
 
                     function = call["function"]
+
+                    if not isinstance(function, dict):
+                        raise ValueError(
+                            "Tool function must be a dictionary."
+                        )
+
                     name = function.get("name")
-                    arguments = function.get("arguments", "{}")
-                    call_id = call.get("id") or f"call_{call_number}"
+                    arguments = function.get("arguments", {})
 
                 else:
 
                     name = call.get("name")
                     arguments = call.get("arguments", {})
-                    call_id = call.get("id") or f"call_{call_number}"
 
-                    if not isinstance(arguments, str):
-                        arguments = json.dumps(arguments)
-
-                if not name:
+                if not isinstance(name, str) or not name.strip():
                     raise ValueError(
                         "Tool call is missing its function name."
+                    )
+
+                if isinstance(arguments, dict):
+                    arguments = json.dumps(arguments)
+
+                elif not isinstance(arguments, str):
+                    raise ValueError(
+                        "Tool call arguments must be a dictionary "
+                        "or JSON string."
+                    )
+
+                call_id = (
+                    call.get("id")
+                    or f"call_{call_number}"
+                )
+
+                if not isinstance(call_id, str) or not call_id.strip():
+                    raise ValueError(
+                        "Tool call ID must be a non-empty string."
                     )
 
                 converted_calls.append({
@@ -106,9 +157,22 @@ def _normalize_messages(
 
             tool_message = dict(message)
 
-            if not tool_message.get("tool_call_id"):
+            tool_name = tool_message.get("name")
+            tool_call_id = tool_message.get("tool_call_id")
 
-                tool_name = tool_message.get("name")
+            if tool_call_id:
+
+                # Remove the explicitly matched ID from
+                # the pending queue when it is present.
+                if tool_name and tool_name in pending_calls:
+                    try:
+                        pending_calls[tool_name].remove(
+                            tool_call_id
+                        )
+                    except ValueError:
+                        pass
+
+            else:
 
                 if (
                     not tool_name
@@ -131,9 +195,16 @@ def _normalize_messages(
     return normalized
 
 
-def _extract_model_response(response: Any) -> dict[str, Any]:
+# =========================================================
+# MODEL RESPONSE EXTRACTION
+# =========================================================
+
+def _extract_model_response(
+    response: Any,
+) -> dict[str, Any]:
     """
-    Extract text and tool calls from the model response.
+    Convert a Databricks response into PipelineGuard's
+    standard chatbot response format.
     """
 
     choices = getattr(response, "choices", None)
@@ -157,11 +228,15 @@ def _extract_model_response(response: Any) -> dict[str, Any]:
 
         function = call.function
 
+        raw_arguments = function.arguments or "{}"
+
         try:
-            arguments = json.loads(
-                function.arguments or "{}"
-            )
-        except json.JSONDecodeError as exc:
+            if isinstance(raw_arguments, dict):
+                arguments = raw_arguments
+            else:
+                arguments = json.loads(raw_arguments)
+
+        except (json.JSONDecodeError, TypeError) as exc:
             raise ValueError(
                 f"Invalid JSON arguments returned for "
                 f"tool '{function.name}'."
@@ -184,14 +259,18 @@ def _extract_model_response(response: Any) -> dict[str, Any]:
     }
 
 
+# =========================================================
+# DATABRICKS MODEL FACTORY
+# =========================================================
+
 def create_databricks_model(
-    endpoint_name: str,
+    endpoint_name: str = DATABRICKS_LLM_ENDPOINT,
     client: Any = None,
-    max_tokens: int = 1024,
-    temperature: float = 0.1,
-):
+    max_tokens: int = LLM_MAX_TOKENS,
+    temperature: float = LLM_TEMPERATURE,
+) -> Callable:
     """
-    Create a model function compatible with run_chatbot().
+    Create a model callable compatible with run_chatbot().
 
     Args:
         endpoint_name: Databricks serving endpoint name.
@@ -223,18 +302,24 @@ def create_databricks_model(
     if (
         isinstance(temperature, bool)
         or not isinstance(temperature, (int, float))
+        or not math.isfinite(temperature)
         or not 0 <= temperature <= 2
     ):
         raise ValueError(
-            "temperature must be between 0 and 2."
+            "temperature must be a finite number between 0 and 2."
         )
 
     model_client = (
-        client if client is not None
+        client
+        if client is not None
         else _create_openai_client()
     )
 
-    def model(messages, tools=None):
+    def model(
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Execute a Databricks chat completion."""
 
         if not isinstance(messages, list) or not messages:
             raise ValueError(
@@ -259,8 +344,8 @@ def create_databricks_model(
             request["tools"] = tools
             request["tool_choice"] = "auto"
 
-        response = (
-            model_client.chat.completions.create(**request)
+        response = model_client.chat.completions.create(
+            **request
         )
 
         return _extract_model_response(response)

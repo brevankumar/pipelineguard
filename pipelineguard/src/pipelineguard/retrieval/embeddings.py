@@ -1,15 +1,22 @@
 
+import math
 import os
 from typing import Any
 
 
-# Databricks embedding configuration.
+# =========================================================
+# CONFIGURATION
+# =========================================================
+
 DEFAULT_EMBEDDING_ENDPOINT = "system.ai.gte-large-en"
 
-# Local Ollama embedding configuration.
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_OLLAMA_EMBEDDING_MODEL = "nomic-embed-text"
 
+
+# =========================================================
+# COMMON VALIDATION
+# =========================================================
 
 def _validate_texts(texts: list[str]) -> None:
     """Validate a collection of input texts."""
@@ -17,8 +24,13 @@ def _validate_texts(texts: list[str]) -> None:
     if not isinstance(texts, list):
         raise ValueError("Texts must be provided as a list.")
 
-    if any(not isinstance(text, str) or not text.strip() for text in texts):
-        raise ValueError("Every input must be a non-empty string.")
+    if any(
+        not isinstance(text, str) or not text.strip()
+        for text in texts
+    ):
+        raise ValueError(
+            "Every input must be a non-empty string."
+        )
 
 
 def _validate_embeddings(
@@ -36,19 +48,31 @@ def _validate_embeddings(
         )
 
     validated_embeddings = []
+    expected_dimensions = None
 
     for index, vector in enumerate(embeddings):
+
         if not isinstance(vector, (list, tuple)) or not vector:
             raise ValueError(
                 f"Invalid embedding vector at index {index}."
             )
 
         if any(
-            not isinstance(value, (int, float)) or isinstance(value, bool)
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
             for value in vector
         ):
             raise ValueError(
-                f"Embedding at index {index} contains non-numeric values."
+                f"Embedding at index {index} contains invalid values."
+            )
+
+        if expected_dimensions is None:
+            expected_dimensions = len(vector)
+
+        elif len(vector) != expected_dimensions:
+            raise ValueError(
+                "All embedding vectors must have the same dimensions."
             )
 
         validated_embeddings.append(
@@ -58,20 +82,65 @@ def _validate_embeddings(
     return validated_embeddings
 
 
-# ---------------------------------------------------------
-# DATABRICKS EMBEDDINGS
-# ---------------------------------------------------------
+def _validate_chunks(
+    chunks: list[dict[str, Any]],
+) -> list[str]:
+    """Validate chunks and extract their content."""
+
+    if not isinstance(chunks, list):
+        raise ValueError("Chunks must be provided as a list.")
+
+    texts = []
+
+    for index, chunk in enumerate(chunks):
+
+        if not isinstance(chunk, dict):
+            raise ValueError(
+                f"Chunk at index {index} must be a dictionary."
+            )
+
+        content = chunk.get("content")
+
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError(
+                f"Chunk at index {index} has empty or invalid content."
+            )
+
+        texts.append(content)
+
+    return texts
+
+
+def _attach_embeddings(
+    chunks: list[dict[str, Any]],
+    embeddings: list[list[float]],
+) -> list[dict[str, Any]]:
+    """Attach embedding vectors to their original chunks."""
+
+    if len(chunks) != len(embeddings):
+        raise ValueError(
+            "Chunk count does not match embedding count."
+        )
+
+    return [
+        {
+            **chunk,
+            "embedding": embedding,
+        }
+        for chunk, embedding in zip(chunks, embeddings)
+    ]
+
+
+# =========================================================
+# DATABRICKS PROVIDER
+# =========================================================
 
 def _create_databricks_client() -> Any:
-    """
-    Create a Databricks WorkspaceClient.
-
-    Import is delayed so local tests can run without
-    requiring the Databricks SDK when a mock client is supplied.
-    """
+    """Create a Databricks WorkspaceClient."""
 
     try:
         from databricks.sdk import WorkspaceClient
+
     except ImportError as exc:
         raise ImportError(
             "Install the Databricks SDK: "
@@ -84,11 +153,7 @@ def _create_databricks_client() -> Any:
 def _extract_databricks_embeddings(
     response: Any,
 ) -> list[list[float]]:
-    """
-    Extract embedding vectors from a Databricks response.
-
-    Supports Foundation Model API and prediction-style responses.
-    """
+    """Extract embedding vectors from a Databricks response."""
 
     data = (
         response.get("data")
@@ -100,10 +165,11 @@ def _extract_databricks_embeddings(
         vectors = []
 
         for item in data:
-            if isinstance(item, dict):
-                vector = item.get("embedding")
-            else:
-                vector = getattr(item, "embedding", None)
+            vector = (
+                item.get("embedding")
+                if isinstance(item, dict)
+                else getattr(item, "embedding", None)
+            )
 
             if vector is None:
                 raise ValueError(
@@ -133,9 +199,7 @@ def embed_texts(
     endpoint_name: str = DEFAULT_EMBEDDING_ENDPOINT,
     client: Any = None,
 ) -> list[list[float]]:
-    """
-    Generate embeddings using a Databricks serving endpoint.
-    """
+    """Generate embeddings using a Databricks serving endpoint."""
 
     _validate_texts(texts)
 
@@ -143,7 +207,9 @@ def embed_texts(
         return []
 
     if not isinstance(endpoint_name, str) or not endpoint_name.strip():
-        raise ValueError("Endpoint name must be a non-empty string.")
+        raise ValueError(
+            "Endpoint name must be a non-empty string."
+        )
 
     if client is None:
         client = _create_databricks_client()
@@ -155,7 +221,10 @@ def embed_texts(
 
     embeddings = _extract_databricks_embeddings(response)
 
-    return _validate_embeddings(embeddings, len(texts))
+    return _validate_embeddings(
+        embeddings,
+        expected_count=len(texts),
+    )
 
 
 def embed_query(
@@ -163,12 +232,12 @@ def embed_query(
     endpoint_name: str = DEFAULT_EMBEDDING_ENDPOINT,
     client: Any = None,
 ) -> list[float]:
-    """
-    Generate a query embedding using Databricks.
-    """
+    """Generate a query embedding using Databricks."""
 
     if not isinstance(query, str) or not query.strip():
-        raise ValueError("Query must be a non-empty string.")
+        raise ValueError(
+            "Query must be a non-empty string."
+        )
 
     embeddings = embed_texts(
         texts=[query],
@@ -184,29 +253,15 @@ def embed_chunks(
     endpoint_name: str = DEFAULT_EMBEDDING_ENDPOINT,
     client: Any = None,
 ) -> list[dict[str, Any]]:
-    """
-    Generate Databricks embeddings for document chunks.
+    """Generate Databricks embeddings for document chunks."""
 
-    Preserves existing chunk fields and adds an embedding field.
-    """
+    if not isinstance(chunks, list):
+        raise ValueError("Chunks must be provided as a list.")
 
     if not chunks:
         return []
 
-    texts = []
-
-    for index, chunk in enumerate(chunks):
-        if not isinstance(chunk, dict):
-            raise ValueError(f"Chunk at index {index} must be a dictionary.")
-
-        content = chunk.get("content")
-
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError(
-                f"Chunk at index {index} has empty or invalid content."
-            )
-
-        texts.append(content)
+    texts = _validate_chunks(chunks)
 
     embeddings = embed_texts(
         texts=texts,
@@ -214,26 +269,22 @@ def embed_chunks(
         client=client,
     )
 
-    return [
-        {**chunk, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings)
-    ]
+    return _attach_embeddings(
+        chunks=chunks,
+        embeddings=embeddings,
+    )
 
 
-# ---------------------------------------------------------
-# OLLAMA LOCAL EMBEDDINGS
-# ---------------------------------------------------------
+# =========================================================
+# OLLAMA PROVIDER
+# =========================================================
 
 def _create_ollama_client(host: str) -> Any:
-    """
-    Create a native Ollama Python client.
-
-    Import is delayed so Databricks-only functionality
-    does not require the Ollama package.
-    """
+    """Create a native Ollama Python client."""
 
     try:
         import ollama
+
     except ImportError as exc:
         raise ImportError(
             "Install the Ollama Python package using: "
@@ -243,12 +294,10 @@ def _create_ollama_client(host: str) -> Any:
     return ollama.Client(host=host)
 
 
-def _extract_ollama_embeddings(response: Any) -> list[list[float]]:
-    """
-    Extract embedding vectors from a native Ollama response.
-
-    Ollama Client.embed() returns an embeddings field.
-    """
+def _extract_ollama_embeddings(
+    response: Any,
+) -> list[list[float]]:
+    """Extract embedding vectors from an Ollama response."""
 
     embeddings = (
         response.get("embeddings")
@@ -270,42 +319,32 @@ def embed_texts_ollama(
     host: str | None = None,
     client: Any = None,
 ) -> list[list[float]]:
-    """
-    Generate embeddings using a local Ollama embedding model.
-
-    Args:
-        texts: Text strings to embed.
-        model_name: Ollama embedding model name.
-        host: Ollama server URL.
-        client: Optional Ollama client, useful for testing.
-
-    Returns:
-        One numerical embedding vector per input string.
-    """
+    """Generate embeddings using a local Ollama model."""
 
     _validate_texts(texts)
 
     if not texts:
         return []
 
-    model_name = (
-        model_name
-        or os.getenv(
-            "OLLAMA_EMBEDDING_MODEL",
-            DEFAULT_OLLAMA_EMBEDDING_MODEL,
-        )
+    model_name = model_name or os.getenv(
+        "OLLAMA_EMBEDDING_MODEL",
+        DEFAULT_OLLAMA_EMBEDDING_MODEL,
     )
 
-    host = (
-        host
-        or os.getenv("OLLAMA_HOST", DEFAULT_OLLAMA_HOST)
+    host = host or os.getenv(
+        "OLLAMA_HOST",
+        DEFAULT_OLLAMA_HOST,
     )
 
     if not isinstance(model_name, str) or not model_name.strip():
-        raise ValueError("Ollama embedding model name must be non-empty.")
+        raise ValueError(
+            "Ollama embedding model name must be non-empty."
+        )
 
     if not isinstance(host, str) or not host.strip():
-        raise ValueError("Ollama host must be non-empty.")
+        raise ValueError(
+            "Ollama host must be non-empty."
+        )
 
     if client is None:
         client = _create_ollama_client(host)
@@ -317,7 +356,10 @@ def embed_texts_ollama(
 
     embeddings = _extract_ollama_embeddings(response)
 
-    return _validate_embeddings(embeddings, len(texts))
+    return _validate_embeddings(
+        embeddings,
+        expected_count=len(texts),
+    )
 
 
 def embed_query_ollama(
@@ -326,12 +368,12 @@ def embed_query_ollama(
     host: str | None = None,
     client: Any = None,
 ) -> list[float]:
-    """
-    Generate a search query embedding using local Ollama.
-    """
+    """Generate a search query embedding using Ollama."""
 
     if not isinstance(query, str) or not query.strip():
-        raise ValueError("Query must be a non-empty string.")
+        raise ValueError(
+            "Query must be a non-empty string."
+        )
 
     embeddings = embed_texts_ollama(
         texts=[query],
@@ -349,29 +391,15 @@ def embed_chunks_ollama(
     host: str | None = None,
     client: Any = None,
 ) -> list[dict[str, Any]]:
-    """
-    Generate Ollama embeddings for document chunks.
+    """Generate Ollama embeddings for document chunks."""
 
-    Preserves existing chunk fields and adds an embedding field.
-    """
+    if not isinstance(chunks, list):
+        raise ValueError("Chunks must be provided as a list.")
 
     if not chunks:
         return []
 
-    texts = []
-
-    for index, chunk in enumerate(chunks):
-        if not isinstance(chunk, dict):
-            raise ValueError(f"Chunk at index {index} must be a dictionary.")
-
-        content = chunk.get("content")
-
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError(
-                f"Chunk at index {index} has empty or invalid content."
-            )
-
-        texts.append(content)
+    texts = _validate_chunks(chunks)
 
     embeddings = embed_texts_ollama(
         texts=texts,
@@ -380,7 +408,7 @@ def embed_chunks_ollama(
         client=client,
     )
 
-    return [
-        {**chunk, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings)
-    ]
+    return _attach_embeddings(
+        chunks=chunks,
+        embeddings=embeddings,
+    )

@@ -1,7 +1,12 @@
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable
 
+
+# =========================================================
+# TOOL DEFINITION
+# =========================================================
 
 @dataclass(frozen=True)
 class ToolDefinition:
@@ -12,7 +17,10 @@ class ToolDefinition:
     parameters: dict[str, Any]
 
 
-# Approved PipelineGuard tool definitions.
+# =========================================================
+# APPROVED TOOL DEFINITIONS
+# =========================================================
+
 TOOL_DEFINITIONS = {
     "search_knowledge": ToolDefinition(
         name="search_knowledge",
@@ -35,6 +43,7 @@ TOOL_DEFINITIONS = {
             "additionalProperties": False,
         },
     ),
+
     "get_incidents": ToolDefinition(
         name="get_incidents",
         description="Retrieve PipelineGuard detected incidents.",
@@ -54,6 +63,7 @@ TOOL_DEFINITIONS = {
             "additionalProperties": False,
         },
     ),
+
     "get_job_runs": ToolDefinition(
         name="get_job_runs",
         description="Retrieve Databricks job execution information.",
@@ -73,6 +83,7 @@ TOOL_DEFINITIONS = {
             "additionalProperties": False,
         },
     ),
+
     "get_billing_summary": ToolDefinition(
         name="get_billing_summary",
         description="Retrieve PipelineGuard billing information.",
@@ -95,6 +106,10 @@ TOOL_DEFINITIONS = {
 }
 
 
+# =========================================================
+# TOOL REGISTRY
+# =========================================================
+
 class ToolRegistry:
     """
     Registers and executes approved PipelineGuard tools.
@@ -105,6 +120,10 @@ class ToolRegistry:
     def __init__(self) -> None:
         self._handlers: dict[str, Callable[..., Any]] = {}
 
+    # -----------------------------------------------------
+    # Registration
+    # -----------------------------------------------------
+
     def register(
         self,
         name: str,
@@ -113,22 +132,36 @@ class ToolRegistry:
         """Register a handler for an approved tool."""
 
         if name not in TOOL_DEFINITIONS:
-            raise ValueError(f"Tool '{name}' is not approved.")
+            raise ValueError(
+                f"Tool '{name}' is not approved."
+            )
 
         if not callable(handler):
-            raise ValueError("Tool handler must be callable.")
+            raise ValueError(
+                "Tool handler must be callable."
+            )
 
         if name in self._handlers:
-            raise ValueError(f"Tool '{name}' is already registered.")
+            raise ValueError(
+                f"Tool '{name}' is already registered."
+            )
 
         self._handlers[name] = handler
 
+    # -----------------------------------------------------
+    # Tool Schema Generation
+    # -----------------------------------------------------
+
     def get_tool_definitions(self) -> list[dict[str, Any]]:
-        """Return registered tools in function-calling format."""
+        """
+        Return registered tools in OpenAI-compatible
+        function-calling format.
+        """
 
         definitions = []
 
         for name in self._handlers:
+
             tool = TOOL_DEFINITIONS[name]
 
             definitions.append({
@@ -136,29 +169,28 @@ class ToolRegistry:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": tool.parameters,
+                    "parameters": deepcopy(tool.parameters),
                 },
             })
 
         return definitions
 
-    def execute(
-        self,
-        name: str,
+    # -----------------------------------------------------
+    # Argument Validation
+    # -----------------------------------------------------
+
+    @staticmethod
+    def _validate_arguments(
+        definition: ToolDefinition,
         arguments: dict[str, Any],
-    ) -> Any:
-        """Validate arguments and execute a registered tool."""
-
-        if name not in TOOL_DEFINITIONS:
-            raise ValueError(f"Unknown tool: {name}")
-
-        if name not in self._handlers:
-            raise ValueError(f"Tool '{name}' has no registered handler.")
+    ) -> None:
+        """Validate tool arguments against the approved schema."""
 
         if not isinstance(arguments, dict):
-            raise ValueError("Tool arguments must be a dictionary.")
+            raise ValueError(
+                "Tool arguments must be a dictionary."
+            )
 
-        definition = TOOL_DEFINITIONS[name]
         properties = definition.parameters["properties"]
         required = definition.parameters["required"]
 
@@ -173,7 +205,7 @@ class ToolRegistry:
                 f"Missing required arguments: {', '.join(missing)}"
             )
 
-        # Reject arguments that are not in the approved schema.
+        # Reject unexpected arguments.
         unexpected = set(arguments) - set(properties)
 
         if unexpected:
@@ -183,13 +215,17 @@ class ToolRegistry:
 
         # Validate argument types.
         for key, value in arguments.items():
+
             expected_type = properties[key]["type"]
 
             if expected_type == "string":
                 valid = isinstance(value, str)
 
             elif expected_type == "integer":
-                valid = isinstance(value, int) and not isinstance(value, bool)
+                valid = (
+                    isinstance(value, int)
+                    and not isinstance(value, bool)
+                )
 
             else:
                 valid = False
@@ -200,17 +236,48 @@ class ToolRegistry:
                     f"{expected_type}."
                 )
 
-        # Execute the registered Python handler.
+    # -----------------------------------------------------
+    # Tool Execution
+    # -----------------------------------------------------
+
+    def execute(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+    ) -> Any:
+        """Validate arguments and execute a registered tool."""
+
+        if name not in TOOL_DEFINITIONS:
+            raise ValueError(
+                f"Unknown tool: {name}"
+            )
+
+        if name not in self._handlers:
+            raise ValueError(
+                f"Tool '{name}' has no registered handler."
+            )
+
+        definition = TOOL_DEFINITIONS[name]
+
+        self._validate_arguments(
+            definition=definition,
+            arguments=arguments,
+        )
+
         handler = self._handlers[name]
 
         return handler(**arguments)
 
 
+# =========================================================
+# REGISTRY FACTORY
+# =========================================================
+
 def create_tool_registry(
     handlers: dict[str, Callable[..., Any]],
 ) -> ToolRegistry:
     """
-    Create a registry with the supplied approved handlers.
+    Create a registry using supplied approved handlers.
 
     Example:
         registry = create_tool_registry({
@@ -219,11 +286,16 @@ def create_tool_registry(
     """
 
     if not isinstance(handlers, dict):
-        raise ValueError("Handlers must be a dictionary.")
+        raise ValueError(
+            "Handlers must be a dictionary."
+        )
 
     registry = ToolRegistry()
 
     for name, handler in handlers.items():
-        registry.register(name, handler)
+        registry.register(
+            name=name,
+            handler=handler,
+        )
 
     return registry

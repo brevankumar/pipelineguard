@@ -4,107 +4,197 @@ import os
 from dotenv import load_dotenv
 
 
-# Load environment variables from the project .env file.
+# =========================================================
+# ENVIRONMENT
+# =========================================================
+
 load_dotenv()
 
 
-# --------------------------------------------------
-# LLM Provider Configuration
-# --------------------------------------------------
+def _get_env(key: str, default: str = "") -> str:
+    """Read and normalize an environment variable."""
 
-LLM_PROVIDER = os.getenv(
+    return os.getenv(key, default).strip()
+
+
+def _get_int(key: str, default: int) -> int:
+    """Read an integer environment variable."""
+
+    try:
+        return int(_get_env(key, str(default)))
+    except ValueError as exc:
+        raise ValueError(
+            f"Environment variable {key} must be an integer."
+        ) from exc
+
+
+def _get_float(key: str, default: float) -> float:
+    """Read a float environment variable."""
+
+    try:
+        return float(_get_env(key, str(default)))
+    except ValueError as exc:
+        raise ValueError(
+            f"Environment variable {key} must be a number."
+        ) from exc
+
+
+# =========================================================
+# LLM CONFIGURATION
+# =========================================================
+
+LLM_PROVIDER = _get_env(
     "LLM_PROVIDER",
     "ollama",
-).strip().lower()
+).lower()
 
-OLLAMA_HOST = os.getenv(
+OLLAMA_HOST = _get_env(
     "OLLAMA_HOST",
     "http://localhost:11434",
-).strip()
+)
 
-OLLAMA_MODEL = os.getenv(
+OLLAMA_MODEL = _get_env(
     "OLLAMA_MODEL",
     "qwen2.5:0.5b",
-).strip()
-
-
-# --------------------------------------------------
-# Embedding Configuration
-# --------------------------------------------------
-
-EMBEDDING_PROVIDER = os.getenv(
-    "EMBEDDING_PROVIDER",
-    "ollama",
-).strip().lower()
-
-OLLAMA_EMBEDDING_MODEL = os.getenv(
-    "OLLAMA_EMBEDDING_MODEL",
-    "nomic-embed-text",
-).strip()
-
-
-# --------------------------------------------------
-# Databricks Configuration
-# --------------------------------------------------
-
-DATABRICKS_TOKEN = os.getenv(
-    "DATABRICKS_TOKEN",
 )
 
-DATABRICKS_BASE_URL = os.getenv(
-    "DATABRICKS_BASE_URL",
-)
-
-DATABRICKS_LLM_ENDPOINT = os.getenv(
+DATABRICKS_LLM_ENDPOINT = _get_env(
     "DATABRICKS_LLM_ENDPOINT",
 )
 
-DATABRICKS_EMBEDDING_ENDPOINT = os.getenv(
+
+# =========================================================
+# EMBEDDING CONFIGURATION
+# =========================================================
+
+EMBEDDING_PROVIDER = _get_env(
+    "EMBEDDING_PROVIDER",
+    "ollama",
+).lower()
+
+OLLAMA_EMBEDDING_MODEL = _get_env(
+    "OLLAMA_EMBEDDING_MODEL",
+    "nomic-embed-text",
+)
+
+DATABRICKS_EMBEDDING_ENDPOINT = _get_env(
     "DATABRICKS_EMBEDDING_ENDPOINT",
     "system.ai.gte-large-en",
-).strip()
+)
 
 
-# --------------------------------------------------
-# Retrieval Configuration
-# --------------------------------------------------
+# =========================================================
+# DATABRICKS CONNECTION
+# =========================================================
 
-RETRIEVAL_PROVIDER = os.getenv(
+DATABRICKS_TOKEN = os.getenv("DATABRICKS_TOKEN")
+
+DATABRICKS_BASE_URL = os.getenv("DATABRICKS_BASE_URL")
+
+
+# =========================================================
+# RETRIEVAL CONFIGURATION
+# =========================================================
+
+RETRIEVAL_PROVIDER = _get_env(
     "RETRIEVAL_PROVIDER",
     "ollama",
-).strip().lower()
+).lower()
 
-RETRIEVAL_TOP_K = int(
-    os.getenv("RETRIEVAL_TOP_K", "5")
+RETRIEVAL_TOP_K = _get_int(
+    "RETRIEVAL_TOP_K",
+    5,
 )
 
-CHUNK_SIZE = int(
-    os.getenv("CHUNK_SIZE", "1000")
+CHUNK_SIZE = _get_int(
+    "CHUNK_SIZE",
+    1000,
 )
 
-CHUNK_OVERLAP = int(
-    os.getenv("CHUNK_OVERLAP", "150")
+CHUNK_OVERLAP = _get_int(
+    "CHUNK_OVERLAP",
+    150,
 )
 
 
-# --------------------------------------------------
-# Local Vector Store Configuration
-# --------------------------------------------------
+# =========================================================
+# LOCAL VECTOR STORE
+# =========================================================
 
-VECTOR_DB_PATH = os.getenv(
+VECTOR_DB_PATH = _get_env(
     "PIPELINEGUARD_VECTOR_DB",
     "resources/pipelineguard_vectors.db",
-).strip()
-
-
-# --------------------------------------------------
-# Model Generation Configuration
-# --------------------------------------------------
-
-LLM_TEMPERATURE = float(
-    os.getenv("LLM_TEMPERATURE", "0.1")
 )
 
-LLM_MAX_TOKENS = int(
-    os.getenv("LLM_MAX_TOKENS", "1024")
+
+# =========================================================
+# MODEL GENERATION
+# =========================================================
+
+LLM_TEMPERATURE = _get_float(
+    "LLM_TEMPERATURE",
+    0.1,
 )
+
+LLM_MAX_TOKENS = _get_int(
+    "LLM_MAX_TOKENS",
+    1024,
+)
+
+
+# =========================================================
+# CONFIGURATION VALIDATION
+# =========================================================
+
+SUPPORTED_LLM_PROVIDERS = {
+    "ollama",
+    "databricks",
+}
+
+SUPPORTED_EMBEDDING_PROVIDERS = {
+    "ollama",
+    "databricks",
+}
+
+SUPPORTED_RETRIEVAL_PROVIDERS = {
+    "ollama",
+    "databricks",
+}
+
+
+def validate_config() -> None:
+    """Validate PipelineGuard configuration."""
+
+    if LLM_PROVIDER not in SUPPORTED_LLM_PROVIDERS:
+        raise ValueError(
+            f"Unsupported LLM_PROVIDER: {LLM_PROVIDER}"
+        )
+
+    if EMBEDDING_PROVIDER not in SUPPORTED_EMBEDDING_PROVIDERS:
+        raise ValueError(
+            f"Unsupported EMBEDDING_PROVIDER: {EMBEDDING_PROVIDER}"
+        )
+
+    if RETRIEVAL_PROVIDER not in SUPPORTED_RETRIEVAL_PROVIDERS:
+        raise ValueError(
+            f"Unsupported RETRIEVAL_PROVIDER: {RETRIEVAL_PROVIDER}"
+        )
+
+    if RETRIEVAL_TOP_K <= 0:
+        raise ValueError("RETRIEVAL_TOP_K must be greater than zero.")
+
+    if CHUNK_SIZE <= 0:
+        raise ValueError("CHUNK_SIZE must be greater than zero.")
+
+    if CHUNK_OVERLAP < 0 or CHUNK_OVERLAP >= CHUNK_SIZE:
+        raise ValueError(
+            "CHUNK_OVERLAP must be non-negative and smaller than CHUNK_SIZE."
+        )
+
+    if LLM_MAX_TOKENS <= 0:
+        raise ValueError("LLM_MAX_TOKENS must be greater than zero.")
+
+    if not 0 <= LLM_TEMPERATURE <= 2:
+        raise ValueError(
+            "LLM_TEMPERATURE must be between 0 and 2."
+        )

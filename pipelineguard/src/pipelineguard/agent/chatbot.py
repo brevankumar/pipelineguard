@@ -1,4 +1,6 @@
 
+"""PipelineGuard AI chatbot orchestration."""
+
 import json
 from typing import Any, Callable
 
@@ -6,14 +8,20 @@ from pipelineguard.agent.prompts import (
     SYSTEM_PROMPT,
     build_user_prompt,
 )
+
 from pipelineguard.agent.guardrails import (
     validate_user_input,
     detect_prompt_injection,
     detect_sensitive_data,
     validate_assistant_output,
 )
+
 from pipelineguard.agent.response_schema import AgentResponse
 
+
+# =========================================================
+# RESPONSE HANDLING
+# =========================================================
 
 def _create_response(
     status: str,
@@ -25,36 +33,50 @@ def _create_response(
     return AgentResponse(
         status=status,
         answer=answer,
-        metadata=metadata or {},
+        metadata=metadata if metadata is not None else {},
     )
 
+
+# =========================================================
+# MODEL RESPONSE VALIDATION
+# =========================================================
 
 def _validate_model_response(
     response: Any,
 ) -> dict[str, Any]:
-    """Validate the model adapter's response format."""
+    """Validate the response returned by an LLM adapter."""
 
     if not isinstance(response, dict):
-        raise ValueError("Model response must be a dictionary.")
+        raise ValueError(
+            "Model response must be a dictionary."
+        )
 
     content = response.get("content")
     tool_calls = response.get("tool_calls", [])
 
     if content is not None and not isinstance(content, str):
-        raise ValueError("Model response content must be a string.")
+        raise ValueError(
+            "Model response content must be a string."
+        )
 
     if not isinstance(tool_calls, list):
-        raise ValueError("Model tool_calls must be a list.")
+        raise ValueError(
+            "Model tool_calls must be a list."
+        )
 
     for tool_call in tool_calls:
         if not isinstance(tool_call, dict):
-            raise ValueError("Each tool call must be a dictionary.")
+            raise ValueError(
+                "Each tool call must be a dictionary."
+            )
 
         name = tool_call.get("name")
         arguments = tool_call.get("arguments")
 
         if not isinstance(name, str) or not name.strip():
-            raise ValueError("Each tool call must contain a valid name.")
+            raise ValueError(
+                "Each tool call must contain a valid name."
+            )
 
         if not isinstance(arguments, dict):
             raise ValueError(
@@ -66,6 +88,204 @@ def _validate_model_response(
         "tool_calls": tool_calls,
     }
 
+
+# =========================================================
+# TOOL CALL PREPARATION
+# =========================================================
+
+def _prepare_tool_calls(
+    tool_calls: list[dict[str, Any]],
+    round_number: int,
+) -> list[dict[str, Any]]:
+    """
+    Assign a unique ID to every tool call.
+
+    The same ID is used in the corresponding tool response.
+    """
+
+    prepared_calls = []
+
+    for index, tool_call in enumerate(tool_calls):
+        prepared_call = dict(tool_call)
+
+        prepared_call["id"] = (
+            tool_call.get("id")
+            or f"round_{round_number}_tool_{index}"
+        )
+
+        prepared_calls.append(prepared_call)
+
+    return prepared_calls
+
+
+# =========================================================
+# TOOL EXECUTION
+# =========================================================
+
+def _execute_tool(
+    tool_registry: Any,
+    tool_call: dict[str, Any],
+) -> dict[str, Any]:
+    """Execute an approved tool and normalize its result."""
+
+    try:
+        result = tool_registry.execute(
+            name=tool_call["name"],
+            arguments=tool_call["arguments"],
+        )
+
+        return {
+            "status": "success",
+            "result": result,
+        }
+
+    except Exception:
+        return {
+            "status": "error",
+            "message": "The requested tool could not be executed.",
+        }
+
+
+def _append_tool_results(
+    messages: list[dict[str, Any]],
+    tool_calls: list[dict[str, Any]],
+    tool_registry: Any,
+) -> None:
+    """Execute tool calls and append their results to the conversation."""
+
+    for tool_call in tool_calls:
+        tool_result = _execute_tool(
+            tool_registry=tool_registry,
+            tool_call=tool_call,
+        )
+
+        messages.append({
+            "role": "tool",
+            "name": tool_call["name"],
+            "tool_call_id": tool_call["id"],
+            "content": json.dumps(
+                tool_result,
+                default=str,
+            ),
+        })
+
+
+# =========================================================
+# CHATBOT INPUT VALIDATION
+# =========================================================
+
+def _validate_chatbot_configuration(
+    model: Callable[..., dict[str, Any]],
+    max_tool_rounds: int,
+) -> str | None:
+    """Validate the chatbot model and tool-round configuration."""
+
+    if not callable(model):
+        return "The model must be a callable function."
+
+    if (
+        isinstance(max_tool_rounds, bool)
+        or not isinstance(max_tool_rounds, int)
+        or max_tool_rounds < 0
+    ):
+        return "max_tool_rounds must be a non-negative integer."
+
+    return None
+
+
+def _validate_query(query: str) -> tuple[str | None, str | None]:
+    """Validate user input and apply input security checks."""
+
+    try:
+        validated_query = validate_user_input(query)
+
+        if isinstance(validated_query, str):
+            query = validated_query
+
+    except (TypeError, ValueError) as exc:
+        return None, str(exc)
+
+    if detect_prompt_injection(query):
+        return (
+            None,
+            "The request was rejected by the input security checks.",
+        )
+
+    if detect_sensitive_data(query):
+        return (
+            None,
+            "The request contains potentially sensitive information.",
+        )
+
+    return query, None
+
+
+# =========================================================
+# TOOL DEFINITION LOADING
+# =========================================================
+
+def _load_tool_definitions(
+    tool_registry: Any,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Load approved tool definitions from the registry."""
+
+    try:
+        tool_definitions = tool_registry.get_tool_definitions()
+
+        if not isinstance(tool_definitions, list):
+            raise ValueError(
+                "Tool definitions must be a list."
+            )
+
+        return tool_definitions, None
+
+    except Exception:
+        return (
+            None,
+            "Unable to load approved tool definitions.",
+        )
+
+
+# =========================================================
+# FINAL RESPONSE VALIDATION
+# =========================================================
+
+def _validate_final_response(
+    content: str,
+    tool_rounds: int,
+) -> AgentResponse:
+    """Validate and create the final assistant response."""
+
+    if not content.strip():
+        return _create_response(
+            "insufficient_context",
+            "The assistant did not return an answer.",
+        )
+
+    try:
+        validated_output = validate_assistant_output(content)
+
+        if isinstance(validated_output, str):
+            content = validated_output
+
+    except (TypeError, ValueError):
+        return _create_response(
+            "error",
+            "The assistant response failed output validation.",
+        )
+
+    return _create_response(
+        "success",
+        content,
+        metadata={
+            "tool_rounds": tool_rounds,
+        },
+    )
+
+
+# =========================================================
+# CHATBOT ORCHESTRATION
+# =========================================================
 
 def run_chatbot(
     query: str,
@@ -79,59 +299,53 @@ def run_chatbot(
     Model interface:
         model(messages=messages, tools=tool_definitions)
 
-    Expected response:
+    Expected model response:
         {
             "content": "Answer text or None",
             "tool_calls": [
                 {
                     "name": "search_knowledge",
-                    "arguments": {"query": "Unity Catalog"}
+                    "arguments": {
+                        "query": "Unity Catalog"
+                    }
                 }
             ]
         }
     """
 
-    # 1. Validate configuration.
-    if not callable(model):
+    # -----------------------------------------------------
+    # 1. Validate chatbot configuration
+    # -----------------------------------------------------
+
+    configuration_error = _validate_chatbot_configuration(
+        model=model,
+        max_tool_rounds=max_tool_rounds,
+    )
+
+    if configuration_error:
         return _create_response(
             "error",
-            "The model must be a callable function.",
+            configuration_error,
         )
 
-    if (
-        not isinstance(max_tool_rounds, int)
-        or isinstance(max_tool_rounds, bool)
-        or max_tool_rounds < 0
-    ):
+    # -----------------------------------------------------
+    # 2. Validate user input and security
+    # -----------------------------------------------------
+
+    validated_query, query_error = _validate_query(query)
+
+    if query_error:
         return _create_response(
             "error",
-            "max_tool_rounds must be a non-negative integer.",
+            query_error,
         )
 
-    # 2. Validate user input.
-    try:
-        validated_query = validate_user_input(query)
+    query = validated_query
 
-        if isinstance(validated_query, str):
-            query = validated_query
+    # -----------------------------------------------------
+    # 3. Initialize conversation
+    # -----------------------------------------------------
 
-    except (TypeError, ValueError) as exc:
-        return _create_response("error", str(exc))
-
-    # 3. Apply input security checks.
-    if detect_prompt_injection(query):
-        return _create_response(
-            "error",
-            "The request was rejected by the input security checks.",
-        )
-
-    if detect_sensitive_data(query):
-        return _create_response(
-            "error",
-            "The request contains potentially sensitive information.",
-        )
-
-    # 4. Prepare the conversation.
     messages = [
         {
             "role": "system",
@@ -143,29 +357,34 @@ def run_chatbot(
         },
     ]
 
-    # 5. Get approved tool definitions.
-    try:
-        tool_definitions = tool_registry.get_tool_definitions()
+    # -----------------------------------------------------
+    # 4. Load approved tool definitions
+    # -----------------------------------------------------
 
-        if not isinstance(tool_definitions, list):
-            raise ValueError("Tool definitions must be a list.")
+    tool_definitions, tool_error = _load_tool_definitions(
+        tool_registry
+    )
 
-    except Exception:
+    if tool_error:
         return _create_response(
             "error",
-            "Unable to load approved tool definitions.",
+            tool_error,
         )
 
-    # 6. Run the model and process tool calls.
-    for round_number in range(max_tool_rounds + 1):
+    # -----------------------------------------------------
+    # 5. Model execution and tool orchestration
+    # -----------------------------------------------------
 
+    for round_number in range(max_tool_rounds + 1):
         try:
             raw_response = model(
                 messages=messages,
                 tools=tool_definitions,
             )
 
-            model_response = _validate_model_response(raw_response)
+            model_response = _validate_model_response(
+                raw_response
+            )
 
         except Exception:
             return _create_response(
@@ -177,36 +396,20 @@ def run_chatbot(
         content = model_response["content"] or ""
         tool_calls = model_response["tool_calls"]
 
-        # 7. Return the final answer if no tools were requested.
+        # -------------------------------------------------
+        # 6. Handle final model response
+        # -------------------------------------------------
+
         if not tool_calls:
-
-            if not content.strip():
-                return _create_response(
-                    "insufficient_context",
-                    "The assistant did not return an answer.",
-                )
-
-            try:
-                validated_output = validate_assistant_output(content)
-
-                if isinstance(validated_output, str):
-                    content = validated_output
-
-            except (TypeError, ValueError):
-                return _create_response(
-                    "error",
-                    "The assistant response failed output validation.",
-                )
-
-            return _create_response(
-                "success",
-                content,
-                metadata={
-                    "tool_rounds": round_number,
-                },
+            return _validate_final_response(
+                content=content,
+                tool_rounds=round_number,
             )
 
-        # 8. Prevent unlimited tool execution.
+        # -------------------------------------------------
+        # 7. Enforce tool execution limit
+        # -------------------------------------------------
+
         if round_number >= max_tool_rounds:
             return _create_response(
                 "insufficient_context",
@@ -216,50 +419,34 @@ def run_chatbot(
                 },
             )
 
-        # 9. Add the assistant's tool requests.
+        # -------------------------------------------------
+        # 8. Prepare assistant tool calls
+        # -------------------------------------------------
+
+        prepared_calls = _prepare_tool_calls(
+            tool_calls=tool_calls,
+            round_number=round_number,
+        )
+
         messages.append({
             "role": "assistant",
             "content": content,
-            "tool_calls": tool_calls,
+            "tool_calls": prepared_calls,
         })
 
-        # 10. Execute approved tools.
-        for index, tool_call in enumerate(tool_calls):
+        # -------------------------------------------------
+        # 9. Execute tools and append results
+        # -------------------------------------------------
 
-            tool_name = tool_call["name"]
-            arguments = tool_call["arguments"]
+        _append_tool_results(
+            messages=messages,
+            tool_calls=prepared_calls,
+            tool_registry=tool_registry,
+        )
 
-            tool_call_id = (
-                f"round_{round_number}_tool_{index}"
-            )
-
-            try:
-                result = tool_registry.execute(
-                    name=tool_name,
-                    arguments=arguments,
-                )
-
-                tool_result = {
-                    "status": "success",
-                    "result": result,
-                }
-
-            except Exception:
-                tool_result = {
-                    "status": "error",
-                    "message": "The requested tool could not be executed.",
-                }
-
-            # 11. Append the tool result.
-            messages.append({
-                "role": "tool",
-                "name": tool_name,
-                "tool_call_id": tool_call_id,
-                "content": json.dumps(
-                    tool_result,
-                    default=str,
-                ),
-            })
+    # -----------------------------------------------------
+    # 10. Fallback response
+    # -----------------------------------------------------
 
     return _create_response(
         "insufficient_context",

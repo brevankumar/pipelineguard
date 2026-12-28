@@ -2,9 +2,17 @@
 import re
 
 
+# =========================================================
+# CONFIGURATION
+# =========================================================
+
 DEFAULT_MAX_INPUT_LENGTH = 10_000
 DEFAULT_MAX_OUTPUT_LENGTH = 20_000
 
+
+# =========================================================
+# SECURITY PATTERNS
+# =========================================================
 
 # Common instruction-override patterns.
 PROMPT_INJECTION_PATTERNS = [
@@ -27,6 +35,108 @@ SENSITIVE_DATA_PATTERNS = [
 ]
 
 
+# =========================================================
+# INTERNAL VALIDATION HELPERS
+# =========================================================
+
+def _validate_text(
+    text: str,
+    field_name: str,
+) -> None:
+    """Validate that the supplied value is a string."""
+
+    if not isinstance(text, str):
+        raise ValueError(
+            f"{field_name} must be a string."
+        )
+
+
+def _validate_max_length(
+    max_length: int,
+    field_name: str,
+) -> None:
+    """Validate a maximum character length."""
+
+    if (
+        not isinstance(max_length, int)
+        or isinstance(max_length, bool)
+    ):
+        raise ValueError(
+            f"Maximum {field_name} length must be an integer."
+        )
+
+    if max_length <= 0:
+        raise ValueError(
+            f"Maximum {field_name} length must be positive."
+        )
+
+
+def _check_control_characters(text: str) -> bool:
+    """Check for disallowed control characters."""
+
+    return any(
+        ord(character) < 32
+        and character not in "\n\r\t"
+        for character in text
+    )
+
+
+def _matches_patterns(
+    text: str,
+    patterns: list[str],
+    flags: int = 0,
+) -> bool:
+    """Check whether text matches any supplied security pattern."""
+
+    return any(
+        re.search(pattern, text, flags=flags)
+        for pattern in patterns
+    )
+
+
+# =========================================================
+# PROMPT INJECTION DETECTION
+# =========================================================
+
+def detect_prompt_injection(text: str) -> bool:
+    """
+    Detect common prompt-injection instruction patterns.
+
+    This is a heuristic check, not a complete security mechanism.
+    """
+
+    _validate_text(text, "Input")
+
+    return _matches_patterns(
+        text=text,
+        patterns=PROMPT_INJECTION_PATTERNS,
+        flags=re.IGNORECASE,
+    )
+
+
+# =========================================================
+# SENSITIVE DATA DETECTION
+# =========================================================
+
+def detect_sensitive_data(text: str) -> bool:
+    """
+    Detect common credential patterns in text.
+
+    This check is not guaranteed to identify every secret format.
+    """
+
+    _validate_text(text, "Input")
+
+    return _matches_patterns(
+        text=text,
+        patterns=SENSITIVE_DATA_PATTERNS,
+    )
+
+
+# =========================================================
+# USER INPUT VALIDATION
+# =========================================================
+
 def validate_user_input(
     query: str,
     max_length: int = DEFAULT_MAX_INPUT_LENGTH,
@@ -42,31 +152,26 @@ def validate_user_input(
                     potentially exposed credentials.
     """
 
-    if not isinstance(query, str):
-        raise ValueError("User input must be a string.")
+    _validate_text(query, "User input")
+    _validate_max_length(max_length, "input")
 
     cleaned_query = query.strip()
 
     if not cleaned_query:
-        raise ValueError("User input cannot be empty.")
-
-    if not isinstance(max_length, int) or isinstance(max_length, bool):
-        raise ValueError("Maximum input length must be an integer.")
-
-    if max_length <= 0:
-        raise ValueError("Maximum input length must be positive.")
+        raise ValueError(
+            "User input cannot be empty."
+        )
 
     if len(cleaned_query) > max_length:
-        raise ValueError("User input exceeds the maximum allowed length.")
+        raise ValueError(
+            "User input exceeds the maximum allowed length."
+        )
 
-    # Permit normal whitespace, but reject other control characters.
-    if any(
-        ord(character) < 32 and character not in "\n\r\t"
-        for character in cleaned_query
-    ):
-        raise ValueError("User input contains invalid control characters.")
+    if _check_control_characters(cleaned_query):
+        raise ValueError(
+            "User input contains invalid control characters."
+        )
 
-    # Reject input containing potentially exposed credentials.
     if detect_sensitive_data(cleaned_query):
         raise ValueError(
             "User input contains potentially sensitive credentials."
@@ -75,40 +180,9 @@ def validate_user_input(
     return cleaned_query
 
 
-def detect_prompt_injection(text: str) -> bool:
-    """
-    Detect common prompt-injection instruction patterns.
-
-    This is a heuristic check, not a complete security mechanism.
-    It flags suspicious text but does not automatically reject it.
-    """
-
-    if not isinstance(text, str):
-        raise ValueError("Input must be a string.")
-
-    for pattern in PROMPT_INJECTION_PATTERNS:
-        if re.search(pattern, text, flags=re.IGNORECASE):
-            return True
-
-    return False
-
-
-def detect_sensitive_data(text: str) -> bool:
-    """
-    Detect common credential patterns in text.
-
-    This check is not guaranteed to identify every secret format.
-    """
-
-    if not isinstance(text, str):
-        raise ValueError("Input must be a string.")
-
-    for pattern in SENSITIVE_DATA_PATTERNS:
-        if re.search(pattern, text):
-            return True
-
-    return False
-
+# =========================================================
+# ASSISTANT OUTPUT VALIDATION
+# =========================================================
 
 def validate_assistant_output(
     output: str,
@@ -125,19 +199,15 @@ def validate_assistant_output(
                     a detected credential pattern.
     """
 
-    if not isinstance(output, str):
-        raise ValueError("Assistant output must be a string.")
+    _validate_text(output, "Assistant output")
+    _validate_max_length(max_length, "output")
 
     cleaned_output = output.strip()
 
     if not cleaned_output:
-        raise ValueError("Assistant output cannot be empty.")
-
-    if not isinstance(max_length, int) or isinstance(max_length, bool):
-        raise ValueError("Maximum output length must be an integer.")
-
-    if max_length <= 0:
-        raise ValueError("Maximum output length must be positive.")
+        raise ValueError(
+            "Assistant output cannot be empty."
+        )
 
     if len(cleaned_output) > max_length:
         raise ValueError(
