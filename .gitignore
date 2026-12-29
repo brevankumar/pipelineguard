@@ -4,6 +4,11 @@
 venv/
 env/
 
+# Environment secrets
+.env
+.env.*
+!.env.example
+
 # Python generated files
 __pycache__/
 *.py[cod]
