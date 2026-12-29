@@ -1,5 +1,6 @@
 
 import os
+
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
@@ -7,39 +8,45 @@ from pyspark.sql import functions as F
 def ingest_bronze(
     spark: SparkSession,
     source_dir: str,
-    target_schema: str
+    target_dir: str
 ) -> None:
+    """
+    Ingest JSON files into local Bronze Delta tables.
 
-    # Create Bronze schema
-    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {target_schema}")
+    Each JSON file is written to a separate Delta directory.
+    """
 
-    # Check source directory
+    # Validate source directory
     if not os.path.isdir(source_dir):
         raise FileNotFoundError(
             f"Source directory not found: {source_dir}"
         )
 
-    # List JSON files from Volume
-    files = os.listdir(source_dir)
+    # Create local Bronze directory
+    os.makedirs(target_dir, exist_ok=True)
 
-    for file_name in files:
+    # List JSON files
+    files = sorted(os.listdir(source_dir))
 
-        # Process only JSON files
-        if not file_name.endswith(".json"):
-            continue
+    json_files = [
+        file_name
+        for file_name in files
+        if file_name.lower().endswith(".json")
+        and file_name.lower() != "agent_evaluation.json"
+        and os.path.isfile(os.path.join(source_dir, file_name))
+    ]
 
-        # Exclude evaluation dataset
-        if file_name == "agent_evaluation.json":
-            continue
+    if not json_files:
+        print("No JSON files found for Bronze ingestion.")
+        return
+
+    for file_name in json_files:
 
         file_path = os.path.join(source_dir, file_name)
 
-        if not os.path.isfile(file_path):
-            continue
-
-        # Create target table name
-        table_name = file_name.replace(".json", "")
-        target_table = f"{target_schema}.{table_name}"
+        # Derive local Delta table directory
+        table_name = os.path.splitext(file_name)[0]
+        target_path = os.path.join(target_dir, table_name)
 
         print(f"Processing: {file_name}")
 
@@ -58,16 +65,19 @@ def ingest_bronze(
             .withColumn("_ingested_at", F.current_timestamp())
         )
 
-        # Write Bronze Delta table
+        # Count records before writing
+        record_count = df.count()
+
+        # Write local Bronze Delta data
         (
             df.write
             .format("delta")
             .mode("overwrite")
             .option("overwriteSchema", "true")
-            .saveAsTable(target_table)
+            .save(target_path)
         )
 
-        print(f"Loaded table: {target_table}")
-        print(f"Records loaded: {df.count()}")
+        print(f"Loaded Delta path: {target_path}")
+        print(f"Records loaded: {record_count}")
 
-    print("Bronze ingestion completed successfully!")
+    print("Local Bronze ingestion completed successfully!")

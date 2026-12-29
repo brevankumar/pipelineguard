@@ -1,4 +1,6 @@
 
+from pathlib import Path
+
 from pyspark.sql import SparkSession
 
 from pipelineguard.detection.incident_manager import (
@@ -8,30 +10,45 @@ from pipelineguard.detection.incident_manager import (
 
 def main():
 
-    spark = SparkSession.builder.getOrCreate()
+    project_root = Path(__file__).resolve().parents[1]
 
-    source_schema = "pipelineguard.silver"
-    target_schema = "pipelineguard.gold"
+    spark = (
+        SparkSession.builder
+        .appName("PipelineGuard-Incident-Detection")
+        .master("local[*]")
+        .getOrCreate()
+    )
 
-    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {target_schema}")
+    source_path = (
+        project_root / "data" / "silver" / "job_runs_clean"
+    )
 
-    # Job failure detection
-    job_runs_table = f"{source_schema}.job_runs_clean"
+    target_path = (
+        project_root / "data" / "gold" / "failed_jobs"
+    )
 
-    if spark.catalog.tableExists(job_runs_table):
+    try:
 
-        print("Detecting job failures...")
+        # Check whether the Silver Delta dataset exists
+        if source_path.exists():
 
-        create_failure_incidents(
-            spark=spark,
-            source_table=job_runs_table,
-            target_table=f"{target_schema}.failed_jobs"
+            print("Detecting job failures...")
+
+            create_failure_incidents(
+                spark=spark,
+                source_path=str(source_path),
+                target_path=str(target_path)
+            )
+
+        else:
+            print("Job runs Silver dataset not found.")
+
+        print(
+            "PipelineGuard incident detection completed!"
         )
 
-    else:
-        print("Job runs Silver table not found.")
-
-    print("PipelineGuard incident detection completed!")
+    finally:
+        spark.stop()
 
 
 if __name__ == "__main__":

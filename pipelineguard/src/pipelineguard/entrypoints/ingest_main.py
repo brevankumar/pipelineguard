@@ -1,21 +1,35 @@
+
+from pathlib import Path
+
 from pyspark.sql import SparkSession
 
-from pipelineguard.lakehouse.bronze import ingest_bronze
+from pipelineguard.ingestion.bronze import ingest_bronze
 
 
 def main():
 
-    spark = SparkSession.builder.getOrCreate()
+    project_root = Path(__file__).resolve().parents[1]
 
-    source_dir = "/Volumes/pipelineguard/files/project_files"
-
-    target_schema = "pipelineguard.bronze"
-
-    ingest_bronze(
-        spark=spark,
-        source_dir=source_dir,
-        target_schema=target_schema
+    spark = (
+        SparkSession.builder
+        .appName("PipelineGuard-Bronze")
+        .master("local[*]")
+        .getOrCreate()
     )
+
+    source_dir = project_root / "resources" / "errors"
+
+    target_dir = project_root / "data" / "bronze"
+
+    try:
+        ingest_bronze(
+            spark=spark,
+            source_dir=str(source_dir),
+            target_dir=str(target_dir)
+        )
+
+    finally:
+        spark.stop()
 
 
 if __name__ == "__main__":

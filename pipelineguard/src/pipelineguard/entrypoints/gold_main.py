@@ -1,39 +1,69 @@
+
+from pathlib import Path
+
 from pyspark.sql import SparkSession
 
-from pipelineguard.lakehouse.gold import transform_gold
+from pipelineguard.transformations.gold import transform_gold
 
 
 def main():
 
-    spark = SparkSession.builder.getOrCreate()
+    project_root = Path(__file__).resolve().parents[1]
 
-    source_schema = "pipelineguard.silver"
-    target_schema = "pipelineguard.gold"
+    spark = (
+        SparkSession.builder
+        .appName("PipelineGuard-Gold")
+        .master("local[*]")
+        .getOrCreate()
+    )
 
-    # Create Gold schema
-    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {target_schema}")
+    source_dir = project_root / "data" / "silver"
+    target_dir = project_root / "data" / "gold"
 
-    # Get all Silver tables
-    tables = spark.catalog.listTables(source_schema)
-
-    # Process all Silver datasets
-    for table in tables:
-
-        source_table = f"{source_schema}.{table.name}"
-
-        target_table = (
-            f"{target_schema}.{table.name.replace('_clean', '_summary')}"
+    if not source_dir.exists():
+        raise FileNotFoundError(
+            f"Silver directory not found: {source_dir}"
         )
 
-        print(f"Processing: {source_table}")
+    target_dir.mkdir(parents=True, exist_ok=True)
 
-        transform_gold(
-            spark=spark,
-            source_table=source_table,
-            target_table=target_table
-        )
+    # Get all Silver dataset directories
+    silver_datasets = sorted(
+        path for path in source_dir.iterdir()
+        if path.is_dir() and path.name.endswith("_clean")
+    )
 
-    print("All Gold datasets processed successfully!")
+    if not silver_datasets:
+        print("No Silver datasets found.")
+        return
+
+    try:
+        # Process every Silver dataset
+        for dataset_path in silver_datasets:
+
+            dataset_name = dataset_path.name
+
+            # Convert job_runs_clean -> job_runs_summary
+            gold_dataset_name = dataset_name.replace(
+                "_clean", "_summary"
+            )
+
+            target_path = target_dir / gold_dataset_name
+
+            print(
+                f"Processing: {dataset_name}"
+            )
+
+            transform_gold(
+                spark=spark,
+                source_path=str(dataset_path),
+                target_path=str(target_path)
+            )
+
+        print("All Gold datasets processed successfully!")
+
+    finally:
+        spark.stop()
 
 
 if __name__ == "__main__":
