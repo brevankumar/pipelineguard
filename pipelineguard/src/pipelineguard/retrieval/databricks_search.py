@@ -1,6 +1,13 @@
 
 from typing import Any
 
+from pipelineguard.common.config import (
+    DATABRICKS_BASE_URL,
+    DATABRICKS_CLIENT_ID,
+    DATABRICKS_CLIENT_SECRET,
+    DATABRICKS_TOKEN,
+)
+
 DEFAULT_RESULT_COUNT = 5
 
 SEARCH_COLUMNS = [
@@ -27,6 +34,35 @@ def create_search_client() -> Any:
             "Install the Databricks AI Search SDK: "
             "pip install databricks-ai-search"
         ) from exc
+
+    if bool(DATABRICKS_CLIENT_ID) != bool(DATABRICKS_CLIENT_SECRET):
+        raise ValueError(
+            "DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET must be "
+            "configured together."
+        )
+
+    if DATABRICKS_CLIENT_ID:
+        if not DATABRICKS_BASE_URL:
+            raise ValueError(
+                "DATABRICKS_BASE_URL is required for service-principal "
+                "AI Search authentication."
+            )
+        return AISearchClient(
+            workspace_url=DATABRICKS_BASE_URL,
+            service_principal_client_id=DATABRICKS_CLIENT_ID,
+            service_principal_client_secret=DATABRICKS_CLIENT_SECRET,
+        )
+
+    if DATABRICKS_TOKEN or DATABRICKS_BASE_URL:
+        if not DATABRICKS_TOKEN or not DATABRICKS_BASE_URL:
+            raise ValueError(
+                "DATABRICKS_BASE_URL and DATABRICKS_TOKEN must be "
+                "configured together."
+            )
+        return AISearchClient(
+            workspace_url=DATABRICKS_BASE_URL,
+            personal_access_token=DATABRICKS_TOKEN,
+        )
 
     return AISearchClient()
 
@@ -79,6 +115,7 @@ def create_direct_access_index(
 def get_search_index(
     client: Any,
     index_name: str,
+    endpoint_name: str | None = None,
 ) -> Any:
     """
     Retrieve an existing AI Search index.
@@ -86,7 +123,14 @@ def get_search_index(
     if not index_name.strip():
         raise ValueError("index_name cannot be empty.")
 
-    return client.get_index(index_name=index_name)
+    if endpoint_name is not None and not endpoint_name.strip():
+        raise ValueError("endpoint_name cannot be empty.")
+
+    arguments = {"index_name": index_name}
+    if endpoint_name is not None:
+        arguments["endpoint_name"] = endpoint_name
+
+    return client.get_index(**arguments)
 
 
 def _prepare_index_records(

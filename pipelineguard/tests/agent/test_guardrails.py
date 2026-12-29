@@ -4,6 +4,7 @@ import pytest
 from pipelineguard.agent.guardrails import (
     detect_prompt_injection,
     detect_sensitive_data,
+    redact_sensitive_data,
     validate_assistant_output,
     validate_user_input,
 )
@@ -67,6 +68,12 @@ def test_detect_sensitive_data_returns_false_for_normal_text():
     text = "Unity Catalog manages permissions."
 
     assert detect_sensitive_data(text) is False
+
+
+def test_redact_sensitive_data_masks_credentials_in_evidence():
+    text = "token=Bearer abcdefghijklmnopqrstuvwxyz0123456789"
+
+    assert redact_sensitive_data(text) == "token=[REDACTED]"
 
 
 def test_validate_assistant_output_success():

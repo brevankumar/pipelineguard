@@ -37,6 +37,37 @@ def test_chatbot_returns_final_answer():
     assert "Unity Catalog" in response.answer
 
 
+def test_chatbot_removes_repeated_answer_paragraphs():
+    registry = create_test_registry()
+    repeated_recommendation = (
+        "Correct the storage configuration or permissions."
+    )
+
+    def model(messages, tools):
+        return {
+            "content": (
+                "Troubleshoot the Delta table.\n\n"
+                f"1. {repeated_recommendation}\n\n"
+                "### Resolution\n\n"
+                f"- {repeated_recommendation}\n\n"
+                "### Prevention\n\n"
+                "Protect the transaction log directory."
+            ),
+            "tool_calls": [],
+        }
+
+    response = run_chatbot(
+        "How do I troubleshoot Delta Lake failures?",
+        model,
+        registry,
+    )
+
+    assert response.status == "success"
+    assert response.answer.count(repeated_recommendation) == 1
+    assert "### Resolution" not in response.answer
+    assert "### Prevention" in response.answer
+
+
 def test_chatbot_executes_knowledge_tool():
     registry = create_test_registry()
 

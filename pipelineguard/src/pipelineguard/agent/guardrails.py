@@ -132,6 +132,26 @@ def detect_sensitive_data(text: str) -> bool:
     )
 
 
+def redact_sensitive_data(text: str) -> str:
+    """Redact recognized credential formats before evidence is shared."""
+    _validate_text(text, "Text")
+    redacted = re.sub(
+        r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE KEY-----"
+        r"[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE KEY-----",
+        "[REDACTED PRIVATE KEY]",
+        text,
+        flags=re.IGNORECASE,
+    )
+    for pattern in SENSITIVE_DATA_PATTERNS:
+        redacted = re.sub(
+            pattern,
+            "[REDACTED]",
+            redacted,
+            flags=re.IGNORECASE,
+        )
+    return redacted
+
+
 # =========================================================
 # USER INPUT VALIDATION
 # =========================================================

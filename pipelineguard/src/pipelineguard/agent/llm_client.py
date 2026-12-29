@@ -32,20 +32,26 @@ def _create_openai_client() -> Any:
             "Install it using: python -m pip install openai"
         ) from exc
 
-    if not DATABRICKS_TOKEN:
-        raise ValueError(
-            "DATABRICKS_TOKEN is not configured."
+    if DATABRICKS_TOKEN or DATABRICKS_BASE_URL:
+        if not DATABRICKS_TOKEN or not DATABRICKS_BASE_URL:
+            raise ValueError(
+                "DATABRICKS_TOKEN and DATABRICKS_BASE_URL must be "
+                "configured together."
+            )
+        return OpenAI(
+            api_key=DATABRICKS_TOKEN,
+            base_url=DATABRICKS_BASE_URL,
         )
 
-    if not DATABRICKS_BASE_URL:
-        raise ValueError(
-            "DATABRICKS_BASE_URL is not configured."
-        )
+    try:
+        from databricks.sdk import WorkspaceClient
+    except ImportError as exc:
+        raise ImportError(
+            "Configure DATABRICKS_TOKEN and DATABRICKS_BASE_URL, or install "
+            "the databricks extra to use the SDK authentication chain."
+        ) from exc
 
-    return OpenAI(
-        api_key=DATABRICKS_TOKEN,
-        base_url=DATABRICKS_BASE_URL,
-    )
+    return WorkspaceClient().serving_endpoints.get_open_ai_client()
 
 
 # =========================================================

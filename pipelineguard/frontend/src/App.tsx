@@ -1,6 +1,8 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
+
+type WorkspaceView = "assistant" | "knowledge" | "monitoring" | "incidents";
 
 interface RetrievalDetail {
   source: string;
@@ -15,6 +17,9 @@ interface ChatResponse {
   model: string;
   retrieved_chunks: number;
   retrieval_details: RetrievalDetail[];
+  status: string;
+  tools_used: string[];
+  tool_failures: string[];
 }
 
 interface Message {
@@ -23,12 +28,126 @@ interface Message {
   response?: ChatResponse;
 }
 
+interface KnowledgeDocument {
+  document_id: string;
+  source: string;
+  document_type: string;
+  chunk_count: number;
+  expected_chunks: number;
+}
+
+interface KnowledgeBaseData {
+  data_source: string;
+  documents: KnowledgeDocument[];
+  total_documents: number;
+  total_chunks: number;
+}
+
+interface JobSummary {
+  workspace_id?: string;
+  job_id?: string;
+  job_name?: string;
+  total_runs: number;
+  failed_runs: number;
+  successful_runs: number;
+  avg_duration_seconds: number | null;
+}
+
+interface BillingUsageSummary {
+  workspace_id?: string;
+  job_id?: string;
+  total_usage_quantity: number;
+}
+
+interface MonitoringData {
+  data_source: string;
+  summary: {
+    jobs: number;
+    total_runs: number;
+    failed_runs: number;
+    successful_runs: number;
+  };
+  jobs: JobSummary[];
+  billing_usage: BillingUsageSummary[];
+}
+
+interface IncidentData {
+  data_source: string;
+  total_incidents: number;
+  alerts_by_severity: Array<{ severity: string; count: number }>;
+  details_available: boolean;
+}
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+
 function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [topK, setTopK] = useState(5);
   const [error, setError] = useState("");
+  const [activeView, setActiveView] = useState<WorkspaceView>("assistant");
+  const [knowledgeData, setKnowledgeData] = useState<KnowledgeBaseData | null>(
+    null
+  );
+  const [monitoringData, setMonitoringData] =
+    useState<MonitoringData | null>(null);
+  const [incidentData, setIncidentData] = useState<IncidentData | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState("");
+
+  useEffect(() => {
+    if (activeView === "assistant") return;
+
+    const controller = new AbortController();
+    const endpoint = {
+      knowledge: "/api/v1/knowledge-base",
+      monitoring: "/api/v1/monitoring",
+      incidents: "/api/v1/incidents",
+    }[activeView];
+
+    async function loadView() {
+      setPageLoading(true);
+      setPageError("");
+      try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(
+            errorData.detail || `Unable to load ${activeView}.`
+          );
+        }
+
+        if (activeView === "knowledge") {
+          setKnowledgeData((await response.json()) as KnowledgeBaseData);
+        } else if (activeView === "monitoring") {
+          setMonitoringData((await response.json()) as MonitoringData);
+        } else {
+          setIncidentData((await response.json()) as IncidentData);
+        }
+      } catch (requestError) {
+        if (
+          requestError instanceof DOMException &&
+          requestError.name === "AbortError"
+        ) {
+          return;
+        }
+        setPageError(
+          requestError instanceof Error
+            ? requestError.message
+            : `Unable to load ${activeView}.`
+        );
+      } finally {
+        if (!controller.signal.aborted) setPageLoading(false);
+      }
+    }
+
+    void loadView();
+    return () => controller.abort();
+  }, [activeView]);
 
   async function sendMessage() {
     const userQuestion = question.trim();
@@ -47,7 +166,7 @@ function App() {
 
     try {
       const apiResponse = await fetch(
-        "http://127.0.0.1:8000/api/v1/chat",
+        `${API_BASE_URL}/api/v1/chat`,
         {
           method: "POST",
           headers: {
@@ -91,7 +210,20 @@ function App() {
   function clearChat() {
     setMessages([]);
     setError("");
+    setActiveView("assistant");
   }
+
+  function askAssistant(prompt: string) {
+    setActiveView("assistant");
+    setQuestion(prompt);
+  }
+
+  const viewTitles: Record<WorkspaceView, string> = {
+    assistant: "AI Assistant",
+    knowledge: "Knowledge Base",
+    monitoring: "Pipeline Monitoring",
+    incidents: "Incident Analysis",
+  };
 
   return (
     <div className="app">
@@ -110,34 +242,50 @@ function App() {
 
         <div className="sidebar-section">
           <p>WORKSPACE</p>
-          <div className="sidebar-item active">AI Assistant</div>
-          <div className="sidebar-item">Knowledge Base</div>
-          <div className="sidebar-item">Pipeline Monitoring</div>
-          <div className="sidebar-item">Incident Analysis</div>
+          {(
+            [
+              ["assistant", "AI Assistant"],
+              ["knowledge", "Knowledge Base"],
+              ["monitoring", "Pipeline Monitoring"],
+              ["incidents", "Incident Analysis"],
+            ] as const
+          ).map(([view, title]) => (
+            <button
+              key={view}
+              type="button"
+              className={`sidebar-item${activeView === view ? " active" : ""}`}
+              aria-current={activeView === view ? "page" : undefined}
+              onClick={() => setActiveView(view)}
+            >
+              {title}
+            </button>
+          ))}
         </div>
 
         <div className="sidebar-footer">
           <span className="status-dot"></span>
-          Local RAG environment
+          Local demo data
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <div>
-            <h3>AI Assistant</h3>
+            <h3>{viewTitles[activeView]}</h3>
             <span>
-              Ask questions about your data engineering platform
+              {activeView === "assistant"
+                ? "Ask questions about your data engineering platform"
+                : "Local knowledge and Gold Delta snapshot"}
             </span>
           </div>
           <span className="online-status">
             <span className="status-dot"></span>
-            Local environment
+            Local mode
           </span>
         </header>
 
         <section className="chat-area">
-          {messages.length === 0 ? (
+          {activeView === "assistant" && (messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-icon">✦</div>
               <h1>Welcome to PipelineGuard</h1>
@@ -192,7 +340,19 @@ function App() {
                             Retrieved chunks:{" "}
                             {message.response.retrieved_chunks}
                           </span>
+                          {message.response.tools_used?.length > 0 && (
+                            <span>
+                              Tools: {message.response.tools_used.join(", ")}
+                            </span>
+                          )}
                         </div>
+
+                        {message.response.tool_failures?.length > 0 && (
+                          <p className="tool-warning">
+                            Operational data was not verified for:{" "}
+                            {message.response.tool_failures.join(", ")}.
+                          </p>
+                        )}
 
                         {message.response.sources.length > 0 && (
                           <details>
@@ -250,12 +410,220 @@ function App() {
                 </div>
               )}
             </div>
+          ))}
+          {activeView === "knowledge" && (
+            <div className="workspace-page">
+              <div className="page-intro">
+                <h1>Indexed knowledge</h1>
+                <p>
+                  Runbooks and documentation available to the local assistant.
+                </p>
+                <button
+                  type="button"
+                  className="primary-action"
+                  onClick={() =>
+                    askAssistant(
+                      "Search the knowledge base for Delta Lake troubleshooting guidance."
+                    )
+                  }
+                >
+                  Search with AI Assistant
+                </button>
+              </div>
+              {pageLoading && (
+                <p className="page-state">Loading indexed sources…</p>
+              )}
+              {pageError && (
+                <p className="page-state page-error">{pageError}</p>
+              )}
+              {knowledgeData && (
+                <>
+                  <p className="data-source">{knowledgeData.data_source}</p>
+                  <div className="metric-grid">
+                    <MetricCard
+                      label="Documents"
+                      value={knowledgeData.total_documents}
+                    />
+                    <MetricCard
+                      label="Indexed chunks"
+                      value={knowledgeData.total_chunks}
+                    />
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Source</th>
+                          <th>Type</th>
+                          <th>Chunks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {knowledgeData.documents.map((document) => (
+                          <tr key={document.document_id}>
+                            <td>{document.source}</td>
+                            <td>{document.document_type}</td>
+                            <td>
+                              {document.chunk_count} / {document.expected_chunks}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {knowledgeData.documents.length === 0 && (
+                      <p className="page-state">
+                        No documents are indexed yet.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {activeView === "monitoring" && (
+            <div className="workspace-page">
+              <div className="page-intro">
+                <h1>Pipeline overview</h1>
+                <p>
+                  Read-only summary from the local Gold Delta snapshot. Live
+                  Databricks telemetry is not connected in this session.
+                </p>
+              </div>
+              {pageLoading && (
+                <p className="page-state">Loading local monitoring data…</p>
+              )}
+              {pageError && (
+                <p className="page-state page-error">{pageError}</p>
+              )}
+              {monitoringData && (
+                <>
+                  <p className="data-source">{monitoringData.data_source}</p>
+                  <div className="metric-grid">
+                    <MetricCard label="Jobs" value={monitoringData.summary.jobs} />
+                    <MetricCard
+                      label="Runs"
+                      value={monitoringData.summary.total_runs}
+                    />
+                    <MetricCard
+                      label="Failed runs"
+                      value={monitoringData.summary.failed_runs}
+                    />
+                    <MetricCard
+                      label="Successful runs"
+                      value={monitoringData.summary.successful_runs}
+                    />
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Job</th>
+                          <th>Total runs</th>
+                          <th>Failed</th>
+                          <th>Successful</th>
+                          <th>Avg duration (s)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {monitoringData.jobs.map((job) => (
+                          <tr key={`${job.workspace_id}-${job.job_id}`}>
+                            <td>
+                              {job.job_name || "Unnamed job"}
+                              <small>
+                                {job.job_id} · {job.workspace_id}
+                              </small>
+                            </td>
+                            <td>{job.total_runs}</td>
+                            <td>{job.failed_runs}</td>
+                            <td>{job.successful_runs}</td>
+                            <td>{job.avg_duration_seconds?.toFixed(1) ?? "N/A"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="data-note">
+                    Billing usage records: {monitoringData.billing_usage.length}.
+                    Values are usage quantities, not invoice costs.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {activeView === "incidents" && (
+            <div className="workspace-page">
+              <div className="page-intro">
+                <h1>Incident summary</h1>
+                <p>
+                  Aggregated incident and alert data from local Gold Delta.
+                  Detailed live incident records require Databricks integration.
+                </p>
+              </div>
+              {pageLoading && (
+                <p className="page-state">Loading incident summary…</p>
+              )}
+              {pageError && (
+                <p className="page-state page-error">{pageError}</p>
+              )}
+              {incidentData && (
+                <>
+                  <p className="data-source">{incidentData.data_source}</p>
+                  <div className="metric-grid">
+                    <MetricCard
+                      label="Incidents in history"
+                      value={incidentData.total_incidents}
+                    />
+                    <MetricCard
+                      label="Alert categories"
+                      value={incidentData.alerts_by_severity.length}
+                    />
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Alert severity</th>
+                          <th>Count</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {incidentData.alerts_by_severity.map((alert) => (
+                          <tr key={alert.severity}>
+                            <td>{alert.severity}</td>
+                            <td>{alert.count}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!incidentData.details_available && (
+                    <p className="data-note">
+                      This local snapshot contains aggregate counts only, not
+                      individual incident details.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary-action"
+                    onClick={() =>
+                      askAssistant(
+                        "How should I investigate and document a pipeline incident?"
+                      )
+                    }
+                  >
+                    Ask about incident investigation
+                  </button>
+                </>
+              )}
+            </div>
           )}
 
-          {error && <div className="error">{error}</div>}
+          {activeView === "assistant" && error && (
+            <div className="error">{error}</div>
+          )}
         </section>
 
-        <footer className="input-area">
+        {activeView === "assistant" && <footer className="input-area">
           <div className="input-settings">
             <label htmlFor="topK">Retrieved chunks:</label>
             <select
@@ -302,8 +670,17 @@ function App() {
             PipelineGuard uses your local knowledge base and AI model.
             Verify important operational decisions before execution.
           </p>
-        </footer>
+        </footer>}
       </main>
+    </div>
+  );
+}
+
+function MetricCard({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="metric-card">
+      <span>{label}</span>
+      <strong>{value.toLocaleString()}</strong>
     </div>
   );
 }

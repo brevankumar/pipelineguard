@@ -2,6 +2,7 @@
 """PipelineGuard AI chatbot orchestration."""
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -16,6 +17,7 @@ from pipelineguard.agent.prompts import (
     build_user_prompt,
 )
 from pipelineguard.agent.response_schema import AgentResponse
+from pipelineguard.agent.tools import ToolExecutionError
 
 # =========================================================
 # RESPONSE HANDLING
@@ -137,10 +139,13 @@ def _execute_tool(
             "result": result,
         }
 
-    except Exception:
+    except (ToolExecutionError, ValueError, RuntimeError, TimeoutError, OSError):
         return {
             "status": "error",
-            "message": "The requested tool could not be executed.",
+            "message": (
+                "The requested tool failed. Its operational result "
+                "could not be verified."
+            ),
         }
 
 
@@ -148,9 +153,10 @@ def _append_tool_results(
     messages: list[dict[str, Any]],
     tool_calls: list[dict[str, Any]],
     tool_registry: Any,
-) -> None:
+) -> list[str]:
     """Execute tool calls and append their results to the conversation."""
 
+    failures = []
     for tool_call in tool_calls:
         tool_result = _execute_tool(
             tool_registry=tool_registry,
@@ -166,6 +172,9 @@ def _append_tool_results(
                 default=str,
             ),
         })
+        if tool_result["status"] == "error":
+            failures.append(tool_call["name"])
+    return failures
 
 
 # =========================================================
@@ -260,6 +269,8 @@ def _validate_final_response(
             "The assistant did not return an answer.",
         )
 
+    content = _deduplicate_repeated_paragraphs(content)
+
     try:
         validated_output = validate_assistant_output(content)
 
@@ -281,6 +292,51 @@ def _validate_final_response(
     )
 
 
+def _deduplicate_repeated_paragraphs(content: str) -> str:
+    """Remove repeated Markdown paragraphs while preserving answer order."""
+
+    paragraphs = re.split(r"\n[ \t]*\n+", content.strip())
+    unique_paragraphs = []
+    seen = set()
+
+    for paragraph in paragraphs:
+        paragraph = paragraph.strip()
+        if not paragraph:
+            continue
+
+        normalized_lines = []
+        for line in paragraph.splitlines():
+            line = re.sub(
+                r"^\s*(?:[-*+]\s+|\d+[.)]\s+)",
+                "",
+                line.strip(),
+            )
+            normalized_line = " ".join(line.split()).casefold()
+            normalized_line = normalized_line.rstrip(".!?")
+            if normalized_line:
+                normalized_lines.append(normalized_line)
+        normalized = "\n".join(normalized_lines)
+        if normalized in seen:
+            continue
+
+        seen.add(normalized)
+        unique_paragraphs.append(paragraph)
+
+    headings = re.compile(r"#{1,6}\s+.+")
+    answer_paragraphs = []
+    for index, paragraph in enumerate(unique_paragraphs):
+        if headings.fullmatch(paragraph):
+            next_is_heading = (
+                index + 1 == len(unique_paragraphs)
+                or headings.fullmatch(unique_paragraphs[index + 1])
+            )
+            if next_is_heading:
+                continue
+        answer_paragraphs.append(paragraph)
+
+    return "\n\n".join(answer_paragraphs)
+
+
 # =========================================================
 # CHATBOT ORCHESTRATION
 # =========================================================
@@ -290,6 +346,7 @@ def run_chatbot(
     model: Callable[..., dict[str, Any]],
     tool_registry: Any,
     max_tool_rounds: int = 3,
+    retrieved_context: str = "",
 ) -> AgentResponse:
     """
     Run the PipelineGuard AI chatbot.
@@ -351,7 +408,10 @@ def run_chatbot(
         },
         {
             "role": "user",
-            "content": build_user_prompt(query),
+            "content": build_user_prompt(
+                query,
+                retrieved_context=retrieved_context,
+            ),
         },
     ]
 
@@ -372,6 +432,9 @@ def run_chatbot(
     # -----------------------------------------------------
     # 5. Model execution and tool orchestration
     # -----------------------------------------------------
+
+    tools_called: list[str] = []
+    failed_tools: list[str] = []
 
     for round_number in range(max_tool_rounds + 1):
         try:
@@ -399,10 +462,18 @@ def run_chatbot(
         # -------------------------------------------------
 
         if not tool_calls:
-            return _validate_final_response(
+            final_response = _validate_final_response(
                 content=content,
                 tool_rounds=round_number,
             )
+            final_response.metadata["tools_called"] = sorted(set(tools_called))
+            final_response.metadata["tool_failures"] = sorted(set(failed_tools))
+            if failed_tools:
+                final_response.answer += (
+                    "\n\nOperational verification could not be completed "
+                    f"for: {', '.join(sorted(set(failed_tools)))}."
+                )
+            return final_response
 
         # -------------------------------------------------
         # 7. Enforce tool execution limit
@@ -425,6 +496,9 @@ def run_chatbot(
             tool_calls=tool_calls,
             round_number=round_number,
         )
+        tools_called.extend(
+            call["name"] for call in prepared_calls
+        )
 
         messages.append({
             "role": "assistant",
@@ -436,11 +510,11 @@ def run_chatbot(
         # 9. Execute tools and append results
         # -------------------------------------------------
 
-        _append_tool_results(
+        failed_tools.extend(_append_tool_results(
             messages=messages,
             tool_calls=prepared_calls,
             tool_registry=tool_registry,
-        )
+        ))
 
     # -----------------------------------------------------
     # 10. Fallback response

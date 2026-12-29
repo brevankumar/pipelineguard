@@ -90,6 +90,35 @@ DATABRICKS_TOKEN = os.getenv("DATABRICKS_TOKEN")
 
 DATABRICKS_BASE_URL = os.getenv("DATABRICKS_BASE_URL")
 
+DATABRICKS_CLIENT_ID = _get_env("DATABRICKS_CLIENT_ID")
+
+DATABRICKS_CLIENT_SECRET = os.getenv("DATABRICKS_CLIENT_SECRET")
+
+DATABRICKS_WAREHOUSE_ID = _get_env("DATABRICKS_WAREHOUSE_ID")
+
+DATABRICKS_AI_SEARCH_ENDPOINT = _get_env(
+    "DATABRICKS_AI_SEARCH_ENDPOINT",
+)
+
+DATABRICKS_AI_SEARCH_INDEX = _get_env(
+    "DATABRICKS_AI_SEARCH_INDEX",
+)
+
+MCP_ALLOWED_HOSTS = tuple(
+    host.strip()
+    for host in _get_env(
+        "MCP_ALLOWED_HOSTS",
+        "localhost:*,127.0.0.1:*",
+    ).split(",")
+    if host.strip()
+)
+
+MCP_ALLOWED_ORIGINS = tuple(
+    origin.strip()
+    for origin in _get_env("MCP_ALLOWED_ORIGINS").split(",")
+    if origin.strip()
+)
+
 
 # =========================================================
 # RETRIEVAL CONFIGURATION

@@ -46,7 +46,10 @@ TOOL_DEFINITIONS = {
 
     "get_incidents": ToolDefinition(
         name="get_incidents",
-        description="Retrieve PipelineGuard detected incidents.",
+        description=(
+            "Retrieve recent failed Databricks job and task incidents from "
+            "live Jobs API run history. The result is limited to job history."
+        ),
         parameters={
             "type": "object",
             "properties": {
@@ -66,13 +69,16 @@ TOOL_DEFINITIONS = {
 
     "get_job_runs": ToolDefinition(
         name="get_job_runs",
-        description="Retrieve Databricks job execution information.",
+        description=(
+            "Investigate recent Databricks job runs and associated task "
+            "failures, including the previous successful run when available."
+        ),
         parameters={
             "type": "object",
             "properties": {
                 "job_id": {
-                    "type": "string",
-                    "description": "Databricks job identifier.",
+                    "type": "integer",
+                    "description": "Positive Databricks job identifier.",
                 },
                 "limit": {
                     "type": "integer",
@@ -109,6 +115,10 @@ TOOL_DEFINITIONS = {
 # =========================================================
 # TOOL REGISTRY
 # =========================================================
+
+class ToolExecutionError(RuntimeError):
+    """A safe, user-facing failure from an approved operational tool."""
+
 
 class ToolRegistry:
     """

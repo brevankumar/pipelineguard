@@ -479,3 +479,36 @@ def count_chunks(
         ).fetchone()
 
     return result[0]
+
+
+def list_document_summaries(
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return indexed document metadata without exposing chunk content."""
+    initialize_vector_store(db_path)
+
+    with _get_connection(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                document_id,
+                source,
+                document_type,
+                COUNT(*) AS chunk_count,
+                MAX(total_chunks) AS expected_chunks
+            FROM knowledge_chunks
+            GROUP BY document_id, source, document_type
+            ORDER BY source, document_id
+            """
+        ).fetchall()
+
+    return [
+        {
+            "document_id": row[0],
+            "source": row[1],
+            "document_type": row[2],
+            "chunk_count": row[3],
+            "expected_chunks": row[4],
+        }
+        for row in rows
+    ]

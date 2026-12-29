@@ -1,33 +1,24 @@
+import argparse
 
-from pathlib import Path
-
-from pyspark.sql import SparkSession
-
-from pipelineguard.ingestion.bronze import ingest_bronze
+from pipelineguard.lakehouse.bronze import ingest_bronze
+from pipelineguard.lakehouse.runtime import create_spark_session
 
 
-def main():
-
-    project_root = Path(__file__).resolve().parents[1]
-
-    spark = (
-        SparkSession.builder
-        .appName("PipelineGuard-Bronze")
-        .master("local[*]")
-        .getOrCreate()
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Ingest local JSON source files into Bronze Delta."
     )
+    parser.add_argument("--source", default="data/source")
+    parser.add_argument("--bronze", default="data/lakehouse/bronze")
+    args = parser.parse_args()
 
-    source_dir = project_root / "resources" / "errors"
-
-    target_dir = project_root / "data" / "bronze"
-
+    spark = create_spark_session("PipelineGuard-Bronze")
     try:
         ingest_bronze(
             spark=spark,
-            source_dir=str(source_dir),
-            target_dir=str(target_dir)
+            source_dir=args.source,
+            target_dir=args.bronze,
         )
-
     finally:
         spark.stop()
 

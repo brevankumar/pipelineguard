@@ -7,6 +7,7 @@ from pipelineguard.retrieval.local_vector_store import (
     count_chunks,
     delete_document,
     initialize_vector_store,
+    list_document_summaries,
     load_chunks,
     upsert_chunks,
 )
@@ -107,6 +108,32 @@ def test_load_chunks_returns_stored_records(db_path, sample_chunks):
     assert chunks[0]["embedding_model"] == "nomic-embed-text"
     assert isinstance(chunks[0]["embedding"], list)
     assert isinstance(chunks[0]["metadata"], dict)
+
+
+def test_list_document_summaries_groups_chunks_without_content(
+    db_path,
+    sample_chunks,
+):
+    upsert_chunks(sample_chunks, db_path=db_path)
+
+    documents = list_document_summaries(db_path)
+
+    assert documents == [
+        {
+            "document_id": "permission_errors",
+            "source": "permission_errors.md",
+            "document_type": "runbook",
+            "chunk_count": 1,
+            "expected_chunks": 1,
+        },
+        {
+            "document_id": "storage_errors",
+            "source": "storage_errors.md",
+            "document_type": "runbook",
+            "chunk_count": 2,
+            "expected_chunks": 2,
+        },
+    ]
 
 
 def test_load_chunks_filters_by_document_id(db_path, sample_chunks):

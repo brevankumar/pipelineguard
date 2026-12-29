@@ -3,11 +3,14 @@ import argparse
 import logging
 from pathlib import Path
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from pipelineguard.lakehouse.bronze import ingest_bronze
 from pipelineguard.lakehouse.gold import transform_gold
+from pipelineguard.lakehouse.runtime import (
+    create_spark_session,
+    get_delta_tables,
+)
 from pipelineguard.lakehouse.silver import transform_silver
 from pipelineguard.retrieval.gold_ingestion import ingest_gold_tables
 from pipelineguard.retrieval.local_vector_store import count_chunks
@@ -23,33 +26,6 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger("pipelineguard")
-
-
-# =========================================================
-# SPARK SESSION
-# =========================================================
-
-def create_spark_session() -> SparkSession:
-    """Create a Spark session configured for Delta Lake."""
-
-    builder = (
-        SparkSession.builder
-        .appName("PipelineGuard-Lakehouse")
-        .master("local[*]")
-        .config("spark.ui.enabled", "false")
-        .config(
-            "spark.sql.extensions",
-            "io.delta.sql.DeltaSparkSessionExtension"
-        )
-        .config(
-            "spark.sql.catalog.spark_catalog",
-            "org.apache.spark.sql.delta.catalog.DeltaCatalog"
-        )
-    )
-
-    return configure_spark_with_delta_pip(
-        builder
-    ).getOrCreate()
 
 
 # =========================================================
@@ -122,33 +98,6 @@ def parse_arguments() -> argparse.Namespace:
     )
 
     return parser.parse_args()
-
-
-# =========================================================
-# DELTA TABLE DISCOVERY
-# =========================================================
-
-def get_delta_tables(parent_dir: Path) -> list[Path]:
-    """Discover individual Delta tables inside a directory."""
-
-    if not parent_dir.exists():
-        raise FileNotFoundError(
-            f"Directory not found: {parent_dir}"
-        )
-
-    tables = sorted(
-        path
-        for path in parent_dir.iterdir()
-        if path.is_dir()
-        and (path / "_delta_log").is_dir()
-    )
-
-    if not tables:
-        raise RuntimeError(
-            f"No Delta tables found in: {parent_dir}"
-        )
-
-    return tables
 
 
 # =========================================================
@@ -408,7 +357,7 @@ def main() -> None:
         logger.info("Starting PipelineGuard Lakehouse")
         logger.info("=" * 60)
 
-        spark = create_spark_session()
+        spark = create_spark_session("PipelineGuard-Lakehouse")
 
         # -------------------------------------------------
         # 1. BRONZE

@@ -21,7 +21,8 @@ def test_build_user_prompt_with_context():
     assert "Explain Unity Catalog." in result
     assert "Unity Catalog manages data access." in result
     assert "USER QUESTION:" in result
-    assert "RETRIEVED KNOWLEDGE CONTEXT:" in result
+    assert "RETRIEVED EVIDENCE CONTEXT:" in result
+    assert "State each diagnostic step and recommendation once." in result
 
 
 def test_build_user_prompt_without_context():

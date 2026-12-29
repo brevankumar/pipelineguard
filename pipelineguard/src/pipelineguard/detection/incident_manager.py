@@ -1,7 +1,11 @@
+from collections.abc import Callable
+from typing import Any
+
 from delta.tables import DeltaTable
-from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from pipelineguard.detection.cost_spikes import detect_cost_spikes
 from pipelineguard.detection.failures import (
     detect_alerts,
     detect_failed_data_quality,
@@ -9,6 +13,7 @@ from pipelineguard.detection.failures import (
     detect_failed_jobs,
     detect_failed_tasks,
 )
+from pipelineguard.detection.slow_runs import detect_slow_runs
 
 
 def create_failure_incidents(
@@ -31,6 +36,81 @@ def create_failure_incidents(
         .option("overwriteSchema", "true")
         .saveAsTable(target_table)
     )
+
+
+def create_failure_incidents_from_path(
+    spark: SparkSession,
+    source_path: str,
+    target_path: str,
+) -> None:
+    """Detect failed jobs from a local Silver Delta path."""
+    _write_detection_results(
+        spark=spark,
+        source_path=source_path,
+        target_path=target_path,
+        detector=detect_failed_jobs,
+    )
+
+
+def create_slow_run_incidents_from_path(
+    spark: SparkSession,
+    source_path: str,
+    target_path: str,
+    threshold_seconds: float | None = None,
+    baseline_multiplier: float | None = 2.0,
+    minimum_baseline_runs: int = 3,
+) -> None:
+    """Detect slow runs from a local Silver Delta path."""
+    _write_detection_results(
+        spark=spark,
+        source_path=source_path,
+        target_path=target_path,
+        detector=detect_slow_runs,
+        threshold_seconds=threshold_seconds,
+        baseline_multiplier=baseline_multiplier,
+        minimum_baseline_runs=minimum_baseline_runs,
+    )
+
+
+def create_cost_spike_incidents_from_path(
+    spark: SparkSession,
+    source_path: str,
+    target_path: str,
+    threshold_amount: float | None = None,
+    baseline_multiplier: float | None = 2.0,
+    minimum_baseline_observations: int = 3,
+) -> None:
+    """Detect cost spikes from a local Silver Delta path."""
+    _write_detection_results(
+        spark=spark,
+        source_path=source_path,
+        target_path=target_path,
+        detector=detect_cost_spikes,
+        threshold_amount=threshold_amount,
+        baseline_multiplier=baseline_multiplier,
+        minimum_baseline_observations=minimum_baseline_observations,
+    )
+
+
+def _write_detection_results(
+    spark: SparkSession,
+    source_path: str,
+    target_path: str,
+    detector: Callable[..., DataFrame],
+    **detector_options: Any,
+) -> None:
+    """Run a DataFrame detector and overwrite its local Delta output."""
+    source = spark.read.format("delta").load(source_path)
+    incidents = detector(source, **detector_options)
+
+    (
+        incidents.write
+        .format("delta")
+        .mode("overwrite")
+        .option("overwriteSchema", "true")
+        .save(target_path)
+    )
+
 
 def create_task_failure_incidents(
     spark: SparkSession,

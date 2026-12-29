@@ -1,64 +1,33 @@
-
+import argparse
 from pathlib import Path
 
-from pyspark.sql import SparkSession
+from pipelineguard.lakehouse.runtime import (
+    create_spark_session,
+    get_delta_tables,
+)
+from pipelineguard.lakehouse.silver import transform_silver
 
-from pipelineguard.transformations.silver import transform_silver
 
-
-def main():
-
-    project_root = Path(__file__).resolve().parents[1]
-
-    spark = (
-        SparkSession.builder
-        .appName("PipelineGuard-Silver")
-        .master("local[*]")
-        .getOrCreate()
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Transform Bronze Delta tables into Silver."
     )
+    parser.add_argument("--bronze", default="data/lakehouse/bronze")
+    parser.add_argument("--silver", default="data/lakehouse/silver")
+    args = parser.parse_args()
 
-    source_dir = project_root / "data" / "bronze"
-    target_dir = project_root / "data" / "silver"
-
-    if not source_dir.exists():
-        raise FileNotFoundError(
-            f"Bronze directory not found: {source_dir}"
-        )
-
+    source_tables = get_delta_tables(args.bronze)
+    target_dir = Path(args.silver)
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    # Get all Bronze dataset directories
-    bronze_datasets = sorted(
-        path for path in source_dir.iterdir()
-        if path.is_dir()
-    )
-
-    if not bronze_datasets:
-        print("No Bronze datasets found.")
-        return
-
+    spark = create_spark_session("PipelineGuard-Silver")
     try:
-        # Process every Bronze dataset
-        for dataset_path in bronze_datasets:
-
-            dataset_name = dataset_path.name
-
-            silver_dataset_name = f"{dataset_name}_clean"
-
-            target_path = target_dir / silver_dataset_name
-
-            print(
-                f"Starting transformation: {dataset_name}"
-            )
-
+        for source_path in source_tables:
             transform_silver(
                 spark=spark,
-                source_path=str(dataset_path),
-                target_path=str(target_path)
+                source_path=str(source_path),
+                target_path=str(target_dir / source_path.name),
             )
-
-        print("All Silver datasets processed successfully!")
-
     finally:
         spark.stop()
 

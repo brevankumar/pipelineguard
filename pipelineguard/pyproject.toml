@@ -14,6 +14,8 @@ dependencies = [
     "python-dotenv>=1,<2",
     "fastapi>=0.115,<1",
     "ollama>=0.4",
+    "mcp>=2.4,<3",
+    "uvicorn>=0.30,<1",
 ]
 
 [project.optional-dependencies]
@@ -31,8 +33,9 @@ ai = [
 databricks = [
     "databricks-sdk>=0.30",
     "databricks-sql-connector>=3",
-    "databricks-ai-search",
+    "databricks-ai-search>=0.79",
     "databricks-vectorsearch",
+    "openai>=1",
 ]
 
 dev = [
@@ -48,6 +51,7 @@ pipelineguard-ingest = "pipelineguard.entrypoints.ingest_main:main"
 pipelineguard-silver = "pipelineguard.entrypoints.silver_main:main"
 pipelineguard-gold = "pipelineguard.entrypoints.gold_main:main"
 pipelineguard-detect = "pipelineguard.entrypoints.detection_main:main"
+pipelineguard-knowledge-ingest = "pipelineguard.entrypoints.knowledge_ingest_main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
