@@ -30,7 +30,6 @@ def detect_failed_tasks(df: DataFrame) -> DataFrame:
 
 
 from pyspark.sql import DataFrame
-from pyspark.sql import functions as F
 
 
 def detect_failed_data_quality(df: DataFrame) -> DataFrame:

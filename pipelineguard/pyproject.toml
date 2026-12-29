@@ -54,3 +54,12 @@ where = ["src"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+ignore = [
+    "BLE001",
+    "PIE810",
+    "PLR1704",
+    "SIM102",
+    "TRY004",
+]

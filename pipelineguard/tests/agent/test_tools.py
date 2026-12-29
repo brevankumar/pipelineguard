@@ -147,7 +147,7 @@ def test_reject_boolean_as_integer():
 
 def test_tool_definitions_have_function_format():
     registry = create_tool_registry({
-        "get_incidents": lambda: []
+        "get_incidents": list
     })
 
     definitions = registry.get_tool_definitions()

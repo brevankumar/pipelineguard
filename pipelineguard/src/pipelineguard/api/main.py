@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from pipelineguard.retrieval.rag_pipeline import ask_pipelineguard
 
-
 app = FastAPI(
     title="PipelineGuard API",
     description="AI-powered data observability and knowledge assistant.",

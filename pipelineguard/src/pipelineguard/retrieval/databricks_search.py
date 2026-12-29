@@ -1,7 +1,6 @@
 
 from typing import Any
 
-
 DEFAULT_RESULT_COUNT = 5
 
 SEARCH_COLUMNS = [

@@ -133,3 +133,26 @@ diagnosis? What actions should be taken next?**
 PipelineGuard focuses on evidence-based recommendations
 with human oversight, rather than uncontrolled
 automated remediation.
+
+## Local Development
+
+### Terminal 1 — Start the Backend API
+
+```powershell
+Set-Location "D:\2026\POC's and Projects\Pipelineguard\pipelineguard"
+.\.venv\Scripts\python.exe -m uvicorn pipelineguard.api.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+### Terminal 2 — Start the Frontend
+
+```powershell
+Set-Location "D:\2026\POC's and Projects\Pipelineguard\pipelineguard\frontend"
+& "C:\Program Files\nodejs\npm.cmd" run dev
+```
+
+### Prerequisites
+
+- Python 3.11 or newer
+- A compatible JDK (`JAVA_HOME` set to the JDK directory)
+- Node.js available on `PATH`
+- Windows PySpark: set `HADOOP_HOME` to a Hadoop directory containing `bin\winutils.exe`

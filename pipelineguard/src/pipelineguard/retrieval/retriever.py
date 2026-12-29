@@ -1,15 +1,13 @@
 
 from typing import Any
 
+from pipelineguard.retrieval.databricks_search import search_chunks
 from pipelineguard.retrieval.embeddings import (
     DEFAULT_EMBEDDING_ENDPOINT,
     embed_query,
     embed_query_ollama,
 )
-
-from pipelineguard.retrieval.databricks_search import search_chunks
 from pipelineguard.retrieval.local_search import local_search
-
 from pipelineguard.retrieval.local_vector_store import load_chunks
 
 

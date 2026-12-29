@@ -1,8 +1,6 @@
 
 import pytest
 
-from pyspark.sql import functions as F
-
 from pipelineguard.lakehouse.silver import transform_silver
 
 

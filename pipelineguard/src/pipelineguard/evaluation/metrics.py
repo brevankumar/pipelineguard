@@ -13,9 +13,8 @@ Run the built-in self-tests:
     python -m pipelineguard.evaluation.metrics
 """
 
-from collections.abc import Iterable, Mapping, Sequence
-from math import log2, isfinite
-from typing import Any
+from collections.abc import Iterable, Sequence
+from math import isfinite, log2
 
 
 def _validate_k(k: int) -> None:

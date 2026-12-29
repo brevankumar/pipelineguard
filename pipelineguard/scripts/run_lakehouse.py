@@ -7,13 +7,11 @@ from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from pipelineguard.lakehouse.bronze import ingest_bronze
-from pipelineguard.lakehouse.silver import transform_silver
 from pipelineguard.lakehouse.gold import transform_gold
-
+from pipelineguard.lakehouse.silver import transform_silver
 from pipelineguard.retrieval.gold_ingestion import ingest_gold_tables
-from pipelineguard.retrieval.silver_ingestion import ingest_silver_tables
 from pipelineguard.retrieval.local_vector_store import count_chunks
-
+from pipelineguard.retrieval.silver_ingestion import ingest_silver_tables
 
 # =========================================================
 # LOGGING CONFIGURATION

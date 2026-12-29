@@ -1,13 +1,13 @@
 
 from typing import Any
 
-from pipelineguard.retrieval.retriever import retrieve_chunks
-from pipelineguard.retrieval.rag_generation import (
-    generate_rag_answer,
-)
 from pipelineguard.retrieval.embeddings import (
     DEFAULT_OLLAMA_EMBEDDING_MODEL,
 )
+from pipelineguard.retrieval.rag_generation import (
+    generate_rag_answer,
+)
+from pipelineguard.retrieval.retriever import retrieve_chunks
 
 
 def ask_pipelineguard(

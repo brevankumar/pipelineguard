@@ -6,8 +6,8 @@ import pytest
 from pipelineguard.retrieval.databricks_search import (
     create_direct_access_index,
     get_search_index,
-    upsert_chunks,
     search_chunks,
+    upsert_chunks,
 )
 
 

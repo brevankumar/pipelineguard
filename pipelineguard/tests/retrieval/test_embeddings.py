@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 from pipelineguard.retrieval.embeddings import (
-    embed_texts,
-    embed_query,
     embed_chunks,
+    embed_query,
+    embed_texts,
 )
 
 

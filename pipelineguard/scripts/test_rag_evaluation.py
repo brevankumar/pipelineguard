@@ -1,18 +1,16 @@
 
-from pathlib import Path
 import json
+from pathlib import Path
 
 from pipelineguard.evaluation.evaluate import (
-    evaluate_retrieval_dataset,
     evaluate_agent_dataset,
+    evaluate_retrieval_dataset,
 )
-
-from pipelineguard.retrieval.retriever import retrieve_chunks
-from pipelineguard.retrieval.rag_pipeline import ask_pipelineguard
 from pipelineguard.retrieval.embeddings import (
     DEFAULT_OLLAMA_EMBEDDING_MODEL,
 )
-
+from pipelineguard.retrieval.rag_pipeline import ask_pipelineguard
+from pipelineguard.retrieval.retriever import retrieve_chunks
 
 # ---------------------------------------------------------
 # Configuration

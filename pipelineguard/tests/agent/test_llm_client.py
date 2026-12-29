@@ -5,9 +5,9 @@ from unittest.mock import Mock
 import pytest
 
 from pipelineguard.agent.llm_client import (
-    create_databricks_model,
-    _normalize_messages,
     _extract_model_response,
+    _normalize_messages,
+    create_databricks_model,
 )
 
 

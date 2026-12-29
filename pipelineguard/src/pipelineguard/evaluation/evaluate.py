@@ -21,7 +21,6 @@ from pipelineguard.evaluation.metrics import (
     evaluate_retrieval,
 )
 
-
 # -------------------------------------------------------------------
 # Validation helpers
 # -------------------------------------------------------------------

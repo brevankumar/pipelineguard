@@ -2,17 +2,14 @@
 from typing import Any
 
 from pipelineguard.retrieval.chunking import chunk_documents
+from pipelineguard.retrieval.databricks_search import upsert_chunks
 from pipelineguard.retrieval.document_loader import load_knowledge_documents
-
 from pipelineguard.retrieval.embeddings import (
     DEFAULT_EMBEDDING_ENDPOINT,
     DEFAULT_OLLAMA_EMBEDDING_MODEL,
     embed_chunks,
     embed_chunks_ollama,
 )
-
-from pipelineguard.retrieval.databricks_search import upsert_chunks
-
 from pipelineguard.retrieval.local_vector_store import (
     upsert_chunks as upsert_local_chunks,
 )

@@ -3,9 +3,7 @@ from pathlib import Path
 
 from pyspark.sql import SparkSession
 
-from pipelineguard.detection.incident_manager import (
-    create_failure_incidents
-)
+from pipelineguard.detection.incident_manager import create_failure_incidents
 
 
 def main():

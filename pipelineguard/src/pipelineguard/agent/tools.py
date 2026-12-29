@@ -1,8 +1,8 @@
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Callable
-
+from typing import Any
 
 # =========================================================
 # TOOL DEFINITION

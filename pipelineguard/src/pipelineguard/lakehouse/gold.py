@@ -26,8 +26,7 @@ def transform_gold(
     )
 
     # Remove _clean suffix if present
-    if dataset.endswith("_clean"):
-        dataset = dataset[:-6]
+    dataset = dataset.removesuffix("_clean")
 
     print(f"Creating local Gold dataset for: {dataset}")
 

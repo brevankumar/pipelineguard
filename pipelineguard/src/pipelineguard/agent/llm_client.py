@@ -4,17 +4,16 @@
 import json
 import math
 from collections import defaultdict, deque
-from typing import Any, Callable
-
+from collections.abc import Callable
+from typing import Any
 
 from pipelineguard.common.config import (
-    DATABRICKS_TOKEN,
     DATABRICKS_BASE_URL,
     DATABRICKS_LLM_ENDPOINT,
+    DATABRICKS_TOKEN,
     LLM_MAX_TOKENS,
     LLM_TEMPERATURE,
 )
-
 
 # =========================================================
 # DATABRICKS CLIENT

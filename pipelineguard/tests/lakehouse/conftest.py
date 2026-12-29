@@ -1,13 +1,27 @@
 
-import pytest
+import os
 
-from pyspark.sql import SparkSession
+import pytest
 from delta import configure_spark_with_delta_pip
+from pyspark.sql import SparkSession
 
 
 @pytest.fixture(scope="session")
 def spark():
     """Create one Spark session for all Lakehouse tests."""
+
+    if os.name == "nt":
+        hadoop_home = os.environ.get("HADOOP_HOME")
+        winutils = (
+            os.path.join(hadoop_home, "bin", "winutils.exe")
+            if hadoop_home
+            else None
+        )
+        if not winutils or not os.path.isfile(winutils):
+            pytest.skip(
+                "PySpark on Windows requires "
+                "HADOOP_HOME with bin/winutils.exe"
+            )
 
     builder = (
         SparkSession.builder

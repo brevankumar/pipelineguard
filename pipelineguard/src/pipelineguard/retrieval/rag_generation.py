@@ -3,7 +3,6 @@ from typing import Any
 
 import ollama
 
-
 DEFAULT_CHAT_MODEL = "qwen2.5:1.5b"
 
 

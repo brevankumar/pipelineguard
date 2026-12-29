@@ -1,8 +1,6 @@
 
 import sqlite3
-
 from pathlib import Path
-
 
 DB_PATH = Path("resources/pipelineguard_vectors.db")
 

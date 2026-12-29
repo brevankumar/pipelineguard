@@ -17,14 +17,12 @@ Run built-in self-tests:
 import json
 import time
 import uuid
-
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any
-
 
 # -------------------------------------------------------------------
 # Helpers
@@ -32,7 +30,7 @@ from typing import Any
 
 def _utc_now() -> str:
     """Return the current UTC timestamp."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _validate_name(value: str, field_name: str) -> None:

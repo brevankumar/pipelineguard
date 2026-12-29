@@ -2,22 +2,20 @@
 """PipelineGuard AI chatbot orchestration."""
 
 import json
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
+from pipelineguard.agent.guardrails import (
+    detect_prompt_injection,
+    detect_sensitive_data,
+    validate_assistant_output,
+    validate_user_input,
+)
 from pipelineguard.agent.prompts import (
     SYSTEM_PROMPT,
     build_user_prompt,
 )
-
-from pipelineguard.agent.guardrails import (
-    validate_user_input,
-    detect_prompt_injection,
-    detect_sensitive_data,
-    validate_assistant_output,
-)
-
 from pipelineguard.agent.response_schema import AgentResponse
-
 
 # =========================================================
 # RESPONSE HANDLING
