@@ -1,4 +1,7 @@
-from pipelineguard.detection.rca import build_job_run_investigation
+from pipelineguard.detection.rca import (
+    build_job_run_investigation,
+    diagnose_task_failure,
+)
 
 
 def test_investigation_keeps_task_evidence_with_its_run():
@@ -48,3 +51,35 @@ def test_investigation_reports_empty_history_without_inventing_runs():
     assert result["runs_observed"] == 0
     assert result["failed_runs"] == []
     assert result["previous_successful_run"] is None
+
+
+def test_diagnosis_explains_serverless_jvm_failure_with_actionable_fix():
+    diagnosis = diagnose_task_failure({
+        "output_status": "available",
+        "error_message": (
+            "[JVM_ATTRIBUTE_NOT_SUPPORTED] Directly accessing the Spark "
+            "driver JVM using '_jvm' is not supported on serverless compute."
+        ),
+    })
+
+    assert diagnosis["certainty"] == "confirmed"
+    assert "Spark driver JVM" in diagnosis["cause"]
+    assert "Spark Connect-compatible API" in diagnosis["recommendation"]
+    assert "Dedicated access mode" in diagnosis["recommendation"]
+
+
+def test_diagnosis_does_not_guess_from_framework_stack_frames():
+    diagnosis = diagnose_task_failure({
+        "output_status": "available",
+        "error_message": (
+            "at org.apache.spark.sql.connect.execution."
+            "ExecuteThreadRunner.run(ExecuteThreadRunner.scala:661)"
+        ),
+        "stack_frames": [
+            "ExecuteThreadRunner.scala:661 (run)",
+        ],
+    })
+
+    assert diagnosis["certainty"] == "unknown"
+    assert "does not identify an application-level cause" in diagnosis["cause"]
+    assert "first application-level error" in diagnosis["recommendation"]

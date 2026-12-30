@@ -84,6 +84,7 @@ const API_BASE_URL =
 function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
+  const [jobId, setJobId] = useState("");
   const [loading, setLoading] = useState(false);
   const [topK, setTopK] = useState(5);
   const [error, setError] = useState("");
@@ -149,8 +150,8 @@ function App() {
     return () => controller.abort();
   }, [activeView]);
 
-  async function sendMessage() {
-    const userQuestion = question.trim();
+  async function sendMessage(prompt: string = question) {
+    const userQuestion = prompt.trim();
 
     if (!userQuestion || loading) return;
 
@@ -285,6 +286,56 @@ function App() {
         </header>
 
         <section className="chat-area">
+          {activeView === "assistant" && (
+            <div className="job-investigation">
+              <div>
+                <span className="job-investigation-label">
+                  LIVE DATABRICKS LOOKUP
+                </span>
+                <h2>Investigate a job run</h2>
+                <p>
+                  Enter a job ID to review recent runs, failed tasks, and
+                  available recovery clues.
+                </p>
+              </div>
+              <form
+                className="job-investigation-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const normalizedJobId = jobId.trim();
+                  if (!/^[1-9]\d*$/.test(normalizedJobId)) {
+                    setError("Enter a valid positive Databricks job ID.");
+                    return;
+                  }
+                  void sendMessage(
+                    `Investigate Databricks job ID ${normalizedJobId} using the latest live job and task run evidence. Summarize failed runs and failed tasks, compare with the previous successful run if available, and distinguish observed errors from likely causes.`
+                  );
+                }}
+              >
+                <label htmlFor="jobId">Databricks job ID</label>
+                <div className="job-id-entry">
+                  <input
+                    id="jobId"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]+"
+                    maxLength={19}
+                    placeholder="e.g. 123480618423126"
+                    value={jobId}
+                    onChange={(event) => setJobId(event.target.value)}
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="primary-action"
+                    disabled={!jobId.trim() || loading}
+                  >
+                    {loading ? "Investigating..." : "Investigate"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
           {activeView === "assistant" && (messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-icon">✦</div>
@@ -343,6 +394,12 @@ function App() {
                           {message.response.tools_used?.length > 0 && (
                             <span>
                               Tools: {message.response.tools_used.join(", ")}
+                            </span>
+                          )}
+                          {(message.response.tools_used.includes("get_job_runs") ||
+                            message.response.tools_used.includes("get_incidents")) && (
+                            <span className="live-data-indicator">
+                              Live Databricks evidence
                             </span>
                           )}
                         </div>
@@ -644,7 +701,7 @@ function App() {
             <textarea
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              placeholder="Ask PipelineGuard anything..."
+              placeholder="Ask a question, or enter a job ID above for a live investigation..."
               rows={2}
               onKeyDown={(event) => {
                 if (
@@ -667,8 +724,9 @@ function App() {
           </div>
 
           <p className="disclaimer">
-            PipelineGuard uses your local knowledge base and AI model.
-            Verify important operational decisions before execution.
+            Live job investigations require Databricks API access configured
+            on the PipelineGuard server. Verify important decisions before
+            taking action.
           </p>
         </footer>}
       </main>

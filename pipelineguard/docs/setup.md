@@ -609,7 +609,7 @@ The retrieved chunks should contain relevant information from the Unity Catalog 
 ## 23. Live Assistant, Production RAG, and MCP
 
 The chat API now uses the agent tool registry. It retrieves knowledge before
-answer generation and exposes the same approved read-only tools through the MCP
+response generation and exposes the same approved read-only tools through the MCP
 Streamable HTTP endpoint at `/mcp/`.
 
 ### Select a Retrieval Provider
@@ -660,18 +660,39 @@ Analysis views. The knowledge view lists documents indexed in SQLite; the
 monitoring view reads job-run and billing-usage aggregates from local Gold
 Delta; the incident view displays local incident and alert aggregates. These
 are read-only local snapshots, not live Databricks telemetry.
-Set `VITE_API_BASE_URL` before starting Vite when the API is listening on a
-non-default port.
+Set `VITE_API_BASE_URL` to the browser-reachable API URL before starting Vite
+when the API is listening on a non-default port. For an API started with
+`--port 8002`, use `http://127.0.0.1:8002`. This setting is only the API URL;
+never put Databricks credentials in frontend configuration.
 
 ### Chat Root-Cause Investigation
+
+In the web assistant, enter a Databricks job ID in **Investigate a job run**
+and select **Investigate**. The UI sends the request through `/api/v1/chat`;
+the API queries recent runs, task records, and failed-task output using the
+server's Databricks identity. Responses show
+a **Live Databricks evidence** indicator when a live job or incident lookup
+succeeded. Users can also ask in natural language, for example, “What issues
+are there in the latest Databricks job runs?” or “Investigate job 12345.”
 
 The `/api/v1/chat` endpoint retrieves configured knowledge and invokes the
 tool-enabled assistant. If a question names a job ID (for example, `job 12345`),
 the API fetches recent runs and task records from the Databricks Jobs API before
-generating its response. The assistant receives evidence tied to the exact
-job/run IDs, plus the nearest previous successful run when available. Run
-history remains capped, and answers identify that limit rather than claiming
-complete history.
+producing its response. Job-specific answers report the latest run and task
+statuses directly from that evidence instead of relying on the language model
+to infer them. The result includes exact job/run IDs and the nearest previous
+successful run when available. Run history remains capped, and answers
+identify that limit rather than claiming complete history.
+
+For failed tasks, the API requests task output by task-run ID and summarizes
+recognized failure signatures as a cause and recommended next step. The answer
+does not print raw stack traces. Unknown or stack-only failures are explicitly
+marked as undiagnosed rather than being guessed. Detailed output is bounded
+and redacted, and raw logs and notebook result data are not forwarded. Output
+lookup failures and the per-response limit are reported. Some failure types,
+such as pipeline-task failures, require pipeline update events instead; if task
+output contains no diagnostic details, the response says so rather than
+claiming a root cause.
 
 Operational answers include the `tools_used` and `tool_failures` fields. A tool
 failure is surfaced as unverified data rather than being treated as an empty

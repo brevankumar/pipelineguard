@@ -71,7 +71,8 @@ TOOL_DEFINITIONS = {
         name="get_job_runs",
         description=(
             "Investigate recent Databricks job runs and associated task "
-            "failures, including the previous successful run when available."
+            "failures, including the previous successful run and bounded "
+            "failed-task error and stack details when available."
         ),
         parameters={
             "type": "object",

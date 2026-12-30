@@ -1,6 +1,7 @@
 """Read-only operational handlers used by chat and the MCP server."""
 
 import re
+from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
@@ -15,6 +16,10 @@ from pipelineguard.detection.rca import FAILED_STATUSES, build_job_run_investiga
 from pipelineguard.ingestion.billing import fetch_billing_usage
 from pipelineguard.ingestion.jobs_api import fetch_job_runs
 from pipelineguard.retrieval.knowledge_search import search_knowledge
+
+MAX_FAILED_TASK_DIAGNOSTICS = 10
+MAX_DIAGNOSTIC_TEXT_LENGTH = 3000
+MAX_STACK_FRAMES = 8
 
 
 def _create_workspace_client() -> Any:
@@ -44,6 +49,137 @@ def _redact_output(value: Any) -> Any:
             for key, item in value.items()
         }
     return value
+
+
+def _output_field(output: object, name: str) -> object | None:
+    if isinstance(output, Mapping):
+        return output.get(name)
+    return getattr(output, name, None)
+
+
+def _bounded_redacted_text(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = redact_sensitive_data(value.strip())
+    if len(text) > MAX_DIAGNOSTIC_TEXT_LENGTH:
+        marker = "\n[Remaining diagnostic text truncated.]"
+        return (
+            text[:MAX_DIAGNOSTIC_TEXT_LENGTH - len(marker)]
+            + marker
+        )
+    return text
+
+
+def _trace_diagnostics(error_trace: object) -> dict[str, Any]:
+    if not isinstance(error_trace, str) or not error_trace.strip():
+        return {}
+
+    frames = []
+    exception = None
+    for line in error_trace.splitlines():
+        text = line.strip()
+        if text.startswith('File "') and ", line " in text:
+            location = text.split('File "', 1)[1].split('"', 1)[0]
+            filename = location.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            line_number = re.search(r", line (\d+)", text)
+            function = re.search(r", in ([^,]+)", text)
+            frame = filename
+            if line_number is not None:
+                frame += f":{line_number.group(1)}"
+            if function is not None:
+                frame += f" ({function.group(1)})"
+            frames.append(frame)
+        elif text.startswith("at "):
+            frames.append(text[:500])
+        if len(frames) > MAX_STACK_FRAMES:
+            del frames[:-MAX_STACK_FRAMES]
+
+        if re.match(
+            r"^(?:Caused by:\s*)?(?:[A-Za-z_$][\w.$]*"
+            r"(?:Error|Exception|Failure|Interrupt|Exit)|Exception)"
+            r"(?::|\b)",
+            text,
+        ):
+            exception = _bounded_redacted_text(text)
+
+    result: dict[str, Any] = {}
+    if exception is not None:
+        result["exception"] = exception
+    if frames:
+        result["stack_frames"] = [
+            _bounded_redacted_text(frame) or frame
+            for frame in frames[-MAX_STACK_FRAMES:]
+        ]
+    return result
+
+
+def _failed_task_diagnostics(
+    workspace_client: Any,
+    failed_tasks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    unique_tasks = []
+    seen_task_run_ids = set()
+    for task in failed_tasks:
+        task_run_id = task.get("task_run_id")
+        if not isinstance(task_run_id, str) or task_run_id in seen_task_run_ids:
+            continue
+        seen_task_run_ids.add(task_run_id)
+        unique_tasks.append(task)
+
+    diagnostics = []
+    for task in unique_tasks[:MAX_FAILED_TASK_DIAGNOSTICS]:
+        task_run_id = task["task_run_id"]
+        diagnostic: dict[str, Any] = {
+            "run_id": task.get("run_id"),
+            "task_run_id": task_run_id,
+            "task_key": task.get("task_key"),
+        }
+        try:
+            output = workspace_client.jobs.get_run_output(
+                run_id=int(task_run_id),
+            )
+        except (OSError, TimeoutError, ValueError) as exc:
+            diagnostic.update({
+                "output_status": "unavailable",
+                "retrieval_error": type(exc).__name__,
+            })
+        else:
+            error_message = _bounded_redacted_text(
+                _output_field(output, "error")
+            )
+            error_details = _trace_diagnostics(
+                _output_field(output, "error")
+            )
+            trace_details = _trace_diagnostics(
+                _output_field(output, "error_trace")
+            )
+            log_details = _trace_diagnostics(
+                _output_field(output, "logs")
+            )
+            diagnostic.update(error_details)
+            diagnostic.update(log_details)
+            diagnostic.update(trace_details)
+            stack_frames = list(dict.fromkeys(
+                log_details.get("stack_frames", [])
+                + trace_details.get("stack_frames", [])
+            ))
+            if stack_frames:
+                diagnostic["stack_frames"] = stack_frames[-MAX_STACK_FRAMES:]
+            if error_message is not None:
+                diagnostic["error_message"] = error_message
+            diagnostic["output_status"] = (
+                "available"
+                if (
+                    error_message
+                    or diagnostic.get("exception")
+                    or diagnostic.get("stack_frames")
+                )
+                else "no_diagnostic_details"
+            )
+        diagnostics.append(_redact_output(diagnostic))
+
+    omitted = max(0, len(unique_tasks) - len(diagnostics))
+    return diagnostics, omitted
 
 
 def _incident_records(
@@ -135,12 +271,17 @@ def create_pipelineguard_tool_registry(
             raise ToolExecutionError(
                 "Databricks Jobs API lookup failed; job history could not be verified."
             ) from exc
-        return _redact_output(
-            build_job_run_investigation(
-                job_runs=runs["job_runs"],
-                task_runs=runs["task_runs"],
-            )
+        investigation = build_job_run_investigation(
+            job_runs=runs["job_runs"],
+            task_runs=runs["task_runs"],
         )
+        diagnostics, omitted = _failed_task_diagnostics(
+            workspace_client=get_client(),
+            failed_tasks=investigation["failed_tasks"],
+        )
+        investigation["failed_task_diagnostics"] = diagnostics
+        investigation["diagnostic_tasks_omitted"] = omitted
+        return _redact_output(investigation)
 
     def incidents_handler(
         status: str = "",

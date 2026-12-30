@@ -1,0 +1,19 @@
+{
+  "servers": {
+    "pipelineguard": {
+      "type": "http",
+      "url": "http://127.0.0.1:8002/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${input:pipelineguard-token}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "pipelineguard-token",
+      "description": "PipelineGuard MCP bearer token",
+      "password": true
+    }
+  ]
+}
